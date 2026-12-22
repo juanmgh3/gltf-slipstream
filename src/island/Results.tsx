@@ -2,7 +2,8 @@
 // left — "X in. / Y out.", the sentence, warnings, the dot meter, presets and
 // the download. While a re-run is in flight everything keeps showing the
 // result on screen; the headline, sentence and meter dim and the sentence
-// tells the phase. The optimized GLB downloads as a client-side blob — bytes
+// tells the phase. The band under it shows the six heaviest textures and opens
+// the full list. The optimized GLB downloads as a client-side blob — bytes
 // never leave the machine.
 
 import type { ModelReport, QualityPreset } from '../optimizer/types';
@@ -20,10 +21,23 @@ interface ResultsProps {
   busy: boolean;
   phase: string;
   runError?: string;
+  thumbs: Record<string, string>; // object URLs by TextureInfo.id
   onPreset: (preset: QualityPreset) => void;
+  onTextures: () => void;
 }
 
-export function Results({ file, report, shown, wanted, busy, phase, runError, onPreset }: ResultsProps) {
+export function Results({
+  file,
+  report,
+  shown,
+  wanted,
+  busy,
+  phase,
+  runError,
+  thumbs,
+  onPreset,
+  onTextures,
+}: ResultsProps) {
   const { inputByteLength, outputByteLength } = shown.result;
   const meter = dotMeter(inputByteLength, outputByteLength);
   const downloadName = `${report.fileName.replace(/\.(glb|gltf)$/i, '')}.optimized.glb`;
@@ -89,7 +103,53 @@ export function Results({ file, report, shown, wanted, busy, phase, runError, on
         </a>
       </section>
       <CompareViewer original={file} optimizedUrl={shown.url} />
+      {report.textures.length > 0 && (
+        <TextureBand report={report} shown={shown} thumbs={thumbs} onTextures={onTextures} />
+      )}
     </>
+  );
+}
+
+interface TextureBandProps {
+  report: ModelReport;
+  shown: Run;
+  thumbs: Record<string, string>;
+  onTextures: () => void;
+}
+
+// The six heaviest by original weight: the only ones the band draws.
+export function bandTextures(report: ModelReport) {
+  return [...report.textures].sort((a, b) => b.byteLength - a.byteLength).slice(0, 6);
+}
+
+// A kept or excluded texture shows the same weight twice: that is what happened.
+function TextureBand({ report, shown, thumbs, onTextures }: TextureBandProps) {
+  const heaviest = bandTextures(report);
+  const count = report.textures.length;
+  return (
+    <section class="rs-band" aria-label="Textures">
+      {heaviest.map((texture) => {
+        const name = texture.name || `texture ${texture.id}`;
+        const after = shown.result.perTexture.find((entry) => entry.id === texture.id)?.after ?? texture.byteLength;
+        return (
+          <div key={texture.id} class="rs-band-item" data-testid="band-texture">
+            {thumbs[texture.id] ? (
+              <img class="rs-band-thumb" src={thumbs[texture.id]} alt={name} />
+            ) : (
+              <span class="rs-band-thumb" role="img" aria-label={name} />
+            )}
+            <span class="rs-band-weights">
+              <strong>{formatBytes(after)}</strong>
+              <br />
+              <span class="rs-band-was">from {formatBytes(texture.byteLength)}</span>
+            </span>
+          </div>
+        );
+      })}
+      <button type="button" class="rs-band-all" onClick={onTextures}>
+        {count === 1 ? '1 texture' : `All ${count} textures`}
+      </button>
+    </section>
   );
 }
 

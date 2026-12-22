@@ -26,8 +26,7 @@ function planLabel(texture: TextureInfo, preset: QualityPreset, override?: Textu
 export function TextureList({ textures, preset, overrides, onOverride }: TextureListProps) {
   if (textures.length === 0) return null;
   return (
-    <section class="textures" aria-label="Textures">
-      <h3 class="tx-heading">Textures</h3>
+    <div class="textures">
       {/* Bounded scroll region: the table never grows past this, so 24 rows
           can't push the report panel past the viewport — thead stays pinned while
           rows scroll under it. */}
@@ -136,6 +135,6 @@ export function TextureList({ textures, preset, overrides, onOverride }: Texture
           </tbody>
         </table>
       </div>
-    </section>
+    </div>
   );
 }

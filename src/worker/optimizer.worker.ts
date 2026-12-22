@@ -18,7 +18,11 @@ export interface OptimizerWorkerApi {
     settings: OptimizeSettings,
     onProgress: (progress: Progress) => void,
   ): Promise<OptimizeResult>;
+  thumbnails(glb: ArrayBuffer, ids: string[]): Promise<Record<string, Blob>>;
 }
+
+// Longest side of a band thumbnail: the band draws them at up to 112 CSS px.
+const THUMB_SIZE = 224;
 
 // One WebIO (and one DRACO wasm init) per worker lifetime, shared by analyze calls.
 let ioPromise: ReturnType<typeof createWebIO> | undefined;
@@ -34,6 +38,32 @@ const api: OptimizerWorkerApi = {
   async optimize(glb, settings, onProgress) {
     const result = await optimizeModel(glb, settings, onProgress);
     return Comlink.transfer(result, [result.glb]);
+  },
+
+  // Keyed by TextureInfo.id, only for the ids asked. A texture the browser
+  // cannot decode (KTX2) is left out and the band draws a plain square for it.
+  async thumbnails(glb, ids) {
+    const io = await getIO();
+    const doc = await readModel(io, new Uint8Array(glb));
+    const thumbs: Record<string, Blob> = {};
+    for (const [index, texture] of doc.getRoot().listTextures().entries()) {
+      const image = texture.getImage();
+      if (!image || !ids.includes(String(index))) continue;
+      try {
+        const blob = new Blob([image as Uint8Array<ArrayBuffer>], { type: texture.getMimeType() });
+        const bitmap = await createImageBitmap(blob);
+        const scale = Math.min(1, THUMB_SIZE / Math.max(bitmap.width, bitmap.height));
+        const canvas = new OffscreenCanvas(Math.round(bitmap.width * scale), Math.round(bitmap.height * scale));
+        const context = canvas.getContext('2d')!;
+        context.imageSmoothingQuality = 'high';
+        context.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
+        bitmap.close();
+        thumbs[String(index)] = await canvas.convertToBlob({ type: 'image/webp' });
+      } catch {
+        // Undecodable here: no thumbnail.
+      }
+    }
+    return thumbs;
   },
 };
 

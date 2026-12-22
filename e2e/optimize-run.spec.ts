@@ -11,6 +11,7 @@ import draco3d from 'draco3d';
 import { test, expect, type Page } from '@playwright/test';
 import { denseGlb, morphGlb, plainGlb, skinnedGlb, solidPNG } from '../test/fixtures/generate';
 import { glbJson } from '../test/helpers/glb';
+import { formatBytes } from '../src/island/format';
 import { captureArtifact } from './artifacts';
 
 const results = (page: Page) => page.getByRole('region', { name: /results/i });
@@ -44,9 +45,18 @@ async function download(page: Page): Promise<Uint8Array> {
   return new Uint8Array(readFileSync(await file.path()));
 }
 
-// Overrides are edited in the texture table and applied as one re-run.
+const band = (page: Page) => page.getByRole('region', { name: 'Textures', exact: true });
+const dialog = (page: Page) => page.getByRole('dialog', { name: 'Textures' });
+
+// Overrides are edited in the texture dialog and applied as one re-run.
+async function openTextures(page: Page) {
+  await band(page).getByRole('button', { name: /^(All \d+ textures|1 texture)$/ }).click();
+  await expect(dialog(page)).toBeVisible();
+}
+
 async function applyAndDownload(page: Page): Promise<Uint8Array> {
-  await page.getByRole('button', { name: 'Apply' }).click();
+  await dialog(page).getByRole('button', { name: 'Apply' }).click();
+  await expect(dialog(page)).toBeHidden();
   await settled(page);
   return download(page);
 }
@@ -131,9 +141,10 @@ test('the run produces a smaller GLB with DRACO + WebP that re-decodes', async (
   await expect(results(page).getByTestId('rs-sentence')).toContainText(/[\d,]+ vertices and 1 texture\b/);
 });
 
-test('an excluded texture keeps its exact bytes while the rest become WebP', async ({ page }) => {
+test('Scenario: overrides survive the redesign — an excluded texture keeps its exact bytes while the rest become WebP', async ({ page }) => {
   await loadModel(page, 'plain.glb', await plainGlb());
-  await page
+  await openTextures(page);
+  await dialog(page)
     .locator('[data-texture-name="base"]')
     .getByRole('checkbox', { name: /exclude/i })
     .check();
@@ -179,7 +190,8 @@ test('a skinned model warns non-blocking and its textures are still optimized', 
 test('quality and max-resolution overrides are reflected in the output', async ({ page }) => {
   // Small grid, oversized 1024² texture — room for the 512 cap to actually bite.
   await loadModel(page, 'bigtex.glb', await denseGlb(8, 1024));
-  const row = page.locator('[data-texture-name="base"]');
+  await openTextures(page);
+  const row = dialog(page).locator('[data-texture-name="base"]');
   await row.getByRole('spinbutton', { name: /quality/i }).fill('50');
   await row.getByRole('combobox', { name: /max size/i }).selectOption('512');
   const output = await applyAndDownload(page);
@@ -371,4 +383,63 @@ test('Scenario: failed re-run keeps the last result', async ({ page }) => {
   expect(await runs(page)).toBe(2);
   const output = await download(page);
   expect(glbJson(output).extensionsUsed ?? []).toContain('KHR_draco_mesh_compression');
+});
+
+test('Scenario: band shows the heaviest six — thumbnails by original weight, weights of the shown run', async ({ page }) => {
+  test.setTimeout(240_000);
+  const sizes = async (glb: Uint8Array) =>
+    new Map((await readGlb(glb)).getRoot().listTextures().map((t) => [t.getName(), t.getImage()!.byteLength]));
+  const original = await sizes(new Uint8Array(readFileSync('public/demo/perseverance.glb')));
+  const heaviest = [...original].sort((a, b) => b[1] - a[1]).slice(0, 6).map(([name]) => name);
+  await loadDemo(page);
+
+  const check = async () => {
+    const after = await sizes(await download(page));
+    const thumbs = band(page).getByRole('img');
+    await expect(thumbs).toHaveCount(6);
+    expect(await thumbs.evaluateAll((all) => all.map((el) => el.getAttribute('alt') ?? el.getAttribute('aria-label')))).toEqual(heaviest);
+    // Real decoded pictures, made in the worker and handed over as blob URLs.
+    await expect
+      .poll(() =>
+        thumbs.evaluateAll((all) =>
+          all.every((el) => el instanceof HTMLImageElement && el.src.startsWith('blob:') && el.complete && el.naturalWidth > 0),
+        ),
+        { timeout: 30_000 },
+      )
+      .toBe(true);
+    const entries = band(page).getByTestId('band-texture');
+    for (const [i, name] of heaviest.entries()) {
+      await expect(entries.nth(i).locator('strong')).toHaveText(formatBytes(after.get(name)!));
+      await expect(entries.nth(i).getByText(/^from /)).toHaveText(`from ${formatBytes(original.get(name)!)}`);
+    }
+    await expect(band(page).getByRole('button', { name: `All ${original.size} textures` })).toBeVisible();
+  };
+  await check();
+  // The band follows the shown run.
+  await results(page).getByRole('button', { name: 'Aggressive' }).click();
+  await expect(results(page)).toHaveAttribute('data-preset', 'aggressive', { timeout: 60_000 });
+  await settled(page);
+  await check();
+});
+
+test('Scenario: no textures, no band — the stage takes the full height', async ({ page }) => {
+  // Positive control: a textured model gets its band, and the stage stops at it.
+  await loadModel(page, 'plain.glb', await plainGlb());
+  await expect(band(page)).toBeVisible();
+  const withBand = (await page.getByTestId('compare').boundingBox())!;
+  const bandBox = (await band(page).boundingBox())!;
+  expect(Math.abs(withBand.y + withBand.height - bandBox.y)).toBeLessThanOrEqual(0.5);
+
+  await loadModel(page, 'morph.glb', await morphGlb());
+  await expect(results(page)).toContainText('morph.glb');
+  await expect(band(page)).toHaveCount(0);
+  await expect(page.getByRole('button', { name: /textures?$/ })).toHaveCount(0);
+  const viewport = page.viewportSize()!;
+  const stage = (await page.getByTestId('compare').boundingBox())!;
+  expect(stage.y + stage.height).toBeGreaterThanOrEqual(viewport.height - 1);
+  const column = (await results(page).boundingBox())!;
+  expect(column.y + column.height).toBeLessThanOrEqual(viewport.height + 0.5);
+  expect(column.x + column.width).toBeLessThanOrEqual(stage.x + 0.5);
+  const overflow = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
+  expect(overflow).toBe(0);
 });

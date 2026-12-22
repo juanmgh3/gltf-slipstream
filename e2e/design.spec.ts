@@ -3,7 +3,8 @@
 // `aria-valuenow` together, a programmatic orbit on the OPTIMIZED master
 // mirrors onto the ORIGINAL viewer within an epsilon (the rAF catch-up loop,
 // not just `camera-change`), the masked-out left half still orbits, both
-// model-viewers reach `.loaded`, and the stage runs the full screen height.
+// model-viewers reach `.loaded`, and the stage runs from the top of the page
+// down to the texture band.
 import { test, expect, type Page } from '@playwright/test';
 import { denseGlb } from '../test/fixtures/generate';
 
@@ -31,7 +32,7 @@ async function waitBothLoaded(page: Page) {
 }
 
 test.describe('compare stage', () => {
-  test('both viewers load and the stage runs from the top of the page to the bottom of the screen', async ({ page }) => {
+  test('both viewers load and the stage runs from the top of the page to the texture band', async ({ page }) => {
     await optimizeDense(page);
     await waitBothLoaded(page);
 
@@ -40,7 +41,10 @@ test.describe('compare stage', () => {
     const viewportHeight = page.viewportSize()?.height ?? 0;
     expect(stageBox).not.toBeNull();
     expect(stageBox!.y).toBeLessThanOrEqual(0.5);
-    expect(stageBox!.height).toBeGreaterThanOrEqual(viewportHeight - 1); // -1px rounding slack
+    // The band closes the screen; the stage reaches it exactly.
+    const band = (await page.getByRole('region', { name: 'Textures', exact: true }).boundingBox())!;
+    expect(band.y + band.height).toBeGreaterThanOrEqual(viewportHeight - 1); // -1px rounding slack
+    expect(Math.abs(stageBox!.y + stageBox!.height - band.y)).toBeLessThanOrEqual(0.5);
     // The column of numbers sits beside the stage, never under it.
     const column = (await page.getByTestId('results').boundingBox())!;
     expect(column.x + column.width).toBeLessThanOrEqual(stageBox!.x + 0.5);
@@ -221,11 +225,13 @@ test.describe('texture timing table containment', () => {
 
   test('the demo model renders all 24 texture rows', async ({ page }) => {
     await loadDemo(page);
-    await expect(page.getByTestId('texture-row')).toHaveCount(24);
+    await page.getByRole('button', { name: 'All 24 textures' }).click();
+    await expect(page.getByRole('dialog', { name: 'Textures' }).getByTestId('texture-row')).toHaveCount(24);
   });
 
   test('the scroll region overflows internally while staying bounded', async ({ page }) => {
     await loadDemo(page);
+    await page.getByRole('button', { name: 'All 24 textures' }).click();
     const scroll = page.getByTestId('texture-scroll');
     const { scrollHeight, clientHeight } = await scroll.evaluate((el) => ({
       scrollHeight: el.scrollHeight,

@@ -18,7 +18,7 @@ import type {
 import { validateModelInput } from '../optimizer/validate';
 import { dotMeter } from './dots';
 import { Dropzone } from './Dropzone';
-import { Dots, Results } from './Results';
+import { bandTextures, Dots, Results } from './Results';
 import { TextureList } from './TextureList';
 import { createOptimizerClient, type OptimizerClient } from './workerClient';
 import './optimizer.css';
@@ -97,8 +97,15 @@ export function Optimizer() {
   const inFlight = useRef(false);
   const cache = useRef(new Map<string, Run>());
   const modelSeq = useRef(0);
-  // Overrides edited in the texture table, applied with "Apply".
+  // Overrides edited in the texture dialog, applied with "Apply".
   const [draft, setDraft] = useState<OptimizeSettings['overrides']>({});
+  const dialogRef = useRef<HTMLDialogElement>(null);
+  const pressedBackdrop = useRef(false);
+  // Band thumbnails, made by their own short-lived worker after the first
+  // result, so they never delay it and a cancelled run never kills them.
+  const [thumbs, setThumbs] = useState<Record<string, string>>({});
+  const thumbsRef = useRef(thumbs);
+  const thumbClient = useRef<OptimizerClient>();
   const [over, setOver] = useState(false);
   // The window listeners are bound once; they read the latest state and
   // handler through these refs.
@@ -172,11 +179,35 @@ export function Optimizer() {
     }
   }
 
-  // The cache lives as long as the model.
+  // The cache and the thumbnails live as long as the model.
   function dropModel() {
     cancelRun();
     for (const run of cache.current.values()) URL.revokeObjectURL(run.url);
     cache.current.clear();
+    thumbClient.current?.terminate();
+    thumbClient.current = undefined;
+    for (const url of Object.values(thumbsRef.current)) URL.revokeObjectURL(url);
+    thumbsRef.current = {};
+    setThumbs({});
+  }
+
+  async function loadThumbnails(model: Model) {
+    if (model.report.textures.length === 0) return;
+    const client = createOptimizerClient();
+    thumbClient.current = client;
+    try {
+      const buffer = await model.file.arrayBuffer();
+      const ids = bandTextures(model.report).map((texture) => texture.id);
+      const blobs = await client.api.thumbnails(Comlink.transfer(buffer, [buffer]), ids);
+      if (thumbClient.current !== client) return;
+      thumbsRef.current = Object.fromEntries(Object.entries(blobs).map(([id, blob]) => [id, URL.createObjectURL(blob)]));
+      setThumbs(thumbsRef.current);
+    } catch {
+      // Without thumbnails the band keeps its plain squares.
+    } finally {
+      client.terminate();
+      if (thumbClient.current === client) thumbClient.current = undefined;
+    }
   }
 
   async function handleFile(file: File) {
@@ -196,7 +227,7 @@ export function Optimizer() {
       const model = { seq: modelSeq.current, file, report };
       setDraft({});
       setState({ phase: 'running', model, progress: null });
-      void startRun(model, FIRST_RUN);
+      if (await startRun(model, FIRST_RUN)) void loadThumbnails(model);
     } catch {
       setState({
         phase: 'idle',
@@ -219,7 +250,8 @@ export function Optimizer() {
     }
   }
 
-  async function startRun(model: Model, settings: OptimizeSettings) {
+  // Resolves true when this run's result reached the screen.
+  async function startRun(model: Model, settings: OptimizeSettings): Promise<boolean> {
     cancelRun();
     const id = runSeq.current;
     const live = () => id === runSeq.current;
@@ -227,7 +259,7 @@ export function Optimizer() {
     try {
       // Re-read from the File handle: every run transfers its buffer away.
       const buffer = await model.file.arrayBuffer();
-      if (!live()) return;
+      if (!live()) return false;
       const { glb, ...result } = await getClient().api.optimize(
         Comlink.transfer(buffer, [buffer]),
         settings,
@@ -236,7 +268,7 @@ export function Optimizer() {
           setState((current) => (current.phase === 'idle' ? current : { ...current, progress }));
         }),
       );
-      if (!live()) return;
+      if (!live()) return false;
       inFlight.current = false;
       const run: Run = {
         key: settingsKey(settings),
@@ -246,8 +278,9 @@ export function Optimizer() {
       };
       cache.current.set(run.key, run);
       setState({ phase: 'result', model, shown: run, wanted: settings, progress: null });
+      return true;
     } catch {
-      if (!live()) return;
+      if (!live()) return false;
       inFlight.current = false;
       setState((current) =>
         current.phase === 'result'
@@ -263,6 +296,7 @@ export function Optimizer() {
               error: 'Optimization failed — the model loaded, but the run hit an unexpected error.',
             },
       );
+      return false;
     }
   }
 
@@ -282,6 +316,20 @@ export function Optimizer() {
       progress: null,
       runError: undefined,
     });
+  }
+
+  // The dialog edits a draft of the applied overrides; closing it any other
+  // way than "Apply" leaves them as they were.
+  function openTextures() {
+    if (state.phase !== 'result') return;
+    setDraft(state.wanted.overrides);
+    dialogRef.current?.showModal();
+  }
+
+  function applyTextures() {
+    if (state.phase !== 'result') return;
+    dialogRef.current?.close();
+    choose({ preset: state.wanted.preset, overrides: draft });
   }
 
   function reset() {
@@ -317,7 +365,9 @@ export function Optimizer() {
         busy={settingsKey(wanted) !== shown.key}
         phase={phaseSentence(progress, model.report.textures.length)}
         runError={runError}
+        thumbs={thumbs}
         onPreset={(preset: QualityPreset) => choose({ preset, overrides: wanted.overrides })}
+        onTextures={openTextures}
       />
     );
   } else {
@@ -362,25 +412,40 @@ export function Optimizer() {
         </header>
         {screen}
       </div>
-      {/* Temporary home of the texture table until it moves into a dialog. */}
-      {state.phase === 'result' && (
-        <section class="rs-overrides" aria-label="Texture settings">
-          <TextureList
-            textures={state.model.report.textures}
-            preset={state.wanted.preset}
-            overrides={draft}
-            onOverride={patchOverride}
-          />
-          {state.model.report.textures.length > 0 && (
-            <button
-              type="button"
-              class="rs-apply"
-              onClick={() => choose({ preset: state.wanted.preset, overrides: draft })}
-            >
+      {state.phase === 'result' && state.model.report.textures.length > 0 && (
+        // A press and release on the dialog itself, not its body, is a backdrop
+        // click; a drag that only ends there (selecting text) is not.
+        <dialog
+          ref={dialogRef}
+          class="tx-dialog"
+          aria-labelledby="tx-dialog-title"
+          onPointerDown={(e) => {
+            pressedBackdrop.current = e.target === e.currentTarget;
+          }}
+          onClick={(e) => {
+            if (pressedBackdrop.current && e.target === e.currentTarget) e.currentTarget.close();
+          }}
+        >
+          <div class="tx-dialog-body">
+            <div class="tx-dialog-head">
+              <h2 id="tx-dialog-title" class="tx-dialog-title">
+                Textures
+              </h2>
+              <button type="button" class="tx-dialog-close" onClick={() => dialogRef.current?.close()}>
+                Close
+              </button>
+            </div>
+            <TextureList
+              textures={state.model.report.textures}
+              preset={state.wanted.preset}
+              overrides={draft}
+              onOverride={patchOverride}
+            />
+            <button type="button" class="tx-dialog-apply" onClick={applyTextures}>
               Apply
             </button>
-          )}
-        </section>
+          </div>
+        </dialog>
       )}
     </>
   );
