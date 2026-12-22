@@ -4,6 +4,7 @@
 // deterministic (few-tri quads, 8x8 PNGs via a zlib encoder, zero new deps). Generated
 // in-memory on demand; nothing is written to disk or committed.
 import { Document, NodeIO, type Buffer as GBuffer, type Material } from '@gltf-transform/core';
+import { KHRTextureBasisu } from '@gltf-transform/extensions';
 import zlib from 'node:zlib';
 
 // --- minimal PNG encoder (RGB, 8-bit) ---
@@ -98,6 +99,22 @@ export async function plainGlb(): Promise<Uint8Array> {
   const node2 = doc.createNode('mesh2').setMesh(doc.createMesh('mesh2').addPrimitive(quadPrim(doc, buf, mat2)));
   doc.createScene('scene').addChild(node1).addChild(node2);
   return new NodeIO().writeBinary(doc);
+}
+
+// A real 8x8 KTX2 container (blank texels): what a browser cannot decode.
+const BLANK_KTX2 =
+  'q0tUWCAyMLsNChoKAAAAAAEAAAAIAAAACAAAAAAAAAAAAAAAAQAAAAAAAAAAAAAAaAAAABwAAACEAAAAIAAAAAAAAAAAAAAAAAAA' +
+  'AAAAAACkAAAAAAAAABAAAAAAAAAAEAAAAAAAAAAcAAAAAAAAAAIAGAAAAQIAAAAAAAAAAAAAAAAAGwAAAEtUWHdyaXRlcgBLVFgt' +
+  'UGFyc2UgdjEuMS4wAAAAAAAAAAAAAAAAAAAAAAAA';
+
+/** plainGlb with its baseColor texture as KTX2, a codec the pipeline keeps as it is. */
+export async function ktx2Glb(): Promise<Uint8Array> {
+  const io = new NodeIO().registerExtensions([KHRTextureBasisu]);
+  const doc = await io.readBinary(await plainGlb());
+  doc.createExtension(KHRTextureBasisu).setRequired(true);
+  const base = doc.getRoot().listTextures().find((texture) => texture.getName() === 'base')!;
+  base.setMimeType('image/ktx2').setImage(new Uint8Array(Buffer.from(BLANK_KTX2, 'base64')));
+  return io.writeBinary(doc);
 }
 
 /** Skinned mesh with real JOINTS_0/WEIGHTS_0 + a 2-joint skin. `textured` adds a

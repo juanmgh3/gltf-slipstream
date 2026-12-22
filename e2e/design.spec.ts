@@ -5,8 +5,8 @@
 // not just `camera-change`), the masked-out left half still orbits, both
 // model-viewers reach `.loaded`, and the stage runs from the top of the page
 // down to the texture band.
-import { test, expect, type Page } from '@playwright/test';
-import { denseGlb } from '../test/fixtures/generate';
+import { test, expect, type Locator, type Page } from '@playwright/test';
+import { denseGlb, plainGlb } from '../test/fixtures/generate';
 
 async function optimizeDense(page: Page) {
   await page.goto('/');
@@ -482,5 +482,46 @@ test.describe('cover', () => {
     await page.waitForTimeout(600);
     const after = await page.evaluate(() => (window as unknown as { __raf: number }).__raf);
     expect(after - before).toBeGreaterThan(10);
+  });
+});
+
+// On a phone the result reads top to bottom: header, stage, numbers, band,
+// each full width; the meter and the presets take the column's whole width.
+test.describe('phone', () => {
+  test('Scenario: phone result reads top to bottom', async ({ page }) => {
+    await page.setViewportSize({ width: 400, height: 860 });
+    await page.goto('/');
+    const input = page.getByTestId('file-input');
+    await expect(input).toBeEnabled();
+    await input.setInputFiles({ name: 'plain.glb', mimeType: 'model/gltf-binary', buffer: Buffer.from(await plainGlb()) });
+    const results = page.getByRole('region', { name: /results/i });
+    await expect(results).toHaveAttribute('aria-busy', 'false', { timeout: 30_000 });
+    await page.evaluate(() => document.fonts.ready);
+
+    const box = async (locator: Locator) => (await locator.boundingBox())!;
+    const header = await box(page.locator('[data-testid="cover"] header'));
+    const stage = await box(page.getByTestId('compare'));
+    const column = await box(results);
+    const meter = await box(results.getByRole('img'));
+    const presets = await box(results.getByRole('group', { name: 'Quality' }));
+    const download = await box(results.getByRole('link', { name: /^Download/ }));
+    const band = await box(page.getByRole('region', { name: 'Textures', exact: true }));
+
+    const order = [header, stage, meter, presets, download, band];
+    for (let i = 1; i < order.length; i += 1) {
+      expect(order[i].y, `item ${i} starts below item ${i - 1}`).toBeGreaterThanOrEqual(order[i - 1].y + order[i - 1].height - 0.5);
+    }
+    for (const full of [header, stage, column, band]) {
+      expect(full.x).toBeLessThanOrEqual(0.5);
+      expect(full.x + full.width).toBeGreaterThanOrEqual(399.5);
+    }
+    const inner = await results.evaluate((el) => {
+      const cs = getComputedStyle(el);
+      return el.clientWidth - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight);
+    });
+    expect(Math.abs(meter.width - inner)).toBeLessThanOrEqual(1);
+    expect(Math.abs(presets.width - inner)).toBeLessThanOrEqual(1);
+    const overflow = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
+    expect(overflow).toBeLessThanOrEqual(0);
   });
 });

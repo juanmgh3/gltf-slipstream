@@ -10,117 +10,66 @@ import { Optimizer } from '../island/Optimizer';
           link and the headline change with the state. */}
       <Optimizer client:load />
 
-      <section class="fold" id="how-it-works" data-reveal-group>
-        <div class="fold-in">
-          <p class="fold-k">How it works</p>
-          <h2 class="fold-h">Three sectors, one worker.</h2>
-          <div class="fold-cards">
-            <article class="fold-card" data-reveal>
-              <p class="fold-card-n">S1</p>
-              <h3 class="fold-card-h">Textures</h3>
-              <p class="fold-card-p">
-                Every texture is decoded and re-encoded to WebP, per-role quality
-                defaults with per-texture overrides where you need them.
-              </p>
-            </article>
-            <article class="fold-card" data-reveal>
-              <p class="fold-card-n">S2</p>
-              <h3 class="fold-card-h">Geometry</h3>
-              <p class="fold-card-p">
-                Meshes are compressed with DRACO. Vertex count and shape are
-                untouched — only the bytes they cost shrink.
-              </p>
-            </article>
-            <article class="fold-card" data-reveal>
-              <p class="fold-card-n">S3</p>
-              <h3 class="fold-card-h">Write</h3>
-              <p class="fold-card-p">
-                Compressed geometry and textures are repacked into one GLB,
-                ready to download straight from the tab.
-              </p>
-            </article>
-          </div>
-        </div>
-      </section>
-
-      <section class="fold" id="privacy" data-reveal-group>
-        <div class="fold-in">
-          <p class="fold-k">Privacy</p>
-          <h2 class="fold-h">Nothing leaves your machine.</h2>
-          <div class="fold-prose" data-reveal>
+      <section class="fold" id="how-it-works">
+        <h2 class="fold-h">Three sectors, one worker.</h2>
+        <div class="fold-body fold-steps">
+          <div class="fold-step">
+            <h3 class="fold-step-h">Textures</h3>
             <p>
-              There is no upload path in this codebase. Your file goes from disk to
-              an <code>ArrayBuffer</code>, into a Web Worker, and back out as a
-              downloadable blob — the network tab stays empty for the whole run.
+              Each texture is re-encoded to WebP with a quality that fits its role. If the original is already
+              smaller, the original stays. You can override any of them.
             </p>
+          </div>
+          <div class="fold-step">
+            <h3 class="fold-step-h">Geometry</h3>
             <p>
-              This isn&rsquo;t just a claim: the end-to-end test suite asserts zero
-              non-local network requests during a full optimize run, on every build.
+              Meshes are compressed with DRACO, never simplified, so every visible triangle stays. Rigged and morphing
+              models skip this step.
+            </p>
+          </div>
+          <div class="fold-step">
+            <h3 class="fold-step-h">Write</h3>
+            <p>
+              Compressed geometry and textures are repacked into one GLB, ready to download straight from the tab.
             </p>
           </div>
         </div>
       </section>
 
-      <section class="fold" id="credits" data-reveal-group>
-        <div class="fold-in">
-          <p class="fold-k">Credits</p>
-          <h2 class="fold-h">Honest machinery.</h2>
-          <div class="fold-prose" data-reveal>
-            <p>
-              Demo model: Perseverance rover, NASA/JPL-Caltech — public domain
-              (CC0). Code is MIT and open source, built on gltf-transform, DRACO
-              and jSquash. Optimization happens in code; nothing here is
-              hand-tuned per model.
-            </p>
-          </div>
+      <section class="fold" id="privacy">
+        <h2 class="fold-h">Nothing leaves your machine.</h2>
+        <div class="fold-body">
+          <p>
+            There is no upload path in this codebase. Your file goes from disk to an <code>ArrayBuffer</code>, into
+            a Web Worker, and back out as a downloadable blob. No request ever carries it.
+          </p>
+          <p>
+            This isn&rsquo;t just a claim: the end-to-end test suite asserts zero non-local network requests during
+            a full optimize run.
+          </p>
+        </div>
+      </section>
+
+      <section class="fold" id="credits">
+        <h2 class="fold-h">Honest machinery.</h2>
+        <div class="fold-body">
+          <p>
+            Demo model: Perseverance rover, NASA/JPL-Caltech — public domain (CC0). Code is MIT and open source,
+            built on gltf-transform, DRACO and jSquash. Optimization happens in code; nothing here is hand-tuned per
+            model.
+          </p>
         </div>
       </section>
     </main>
 
     <footer class="foot">
-      <p>
-        <a href="https://github.com/juanmgh3/gltf-slipstream" target="_blank" rel="noopener">
-          Free &amp; open source · MIT · GitHub
-        </a>
-      </p>
-      <p>
-        <a href="https://github.com/juanmgh3" target="_blank" rel="noopener">@juanmgh3</a>
-      </p>
+      <a href="https://github.com/juanmgh3/gltf-slipstream" target="_blank" rel="noopener">
+        Free and open source, MIT
+      </a>
+      <a href="https://github.com/juanmgh3" target="_blank" rel="noopener">@juanmgh3</a>
     </footer>
   </div>
 </Base>
-
-<script>
-  // Staggered scroll-into-view reveal — progressive enhancement only. Without
-  // this script every section is fully visible by default (no CSS hides
-  // anything up front), so a JS failure never hides content.
-  if (!window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
-    const groups = document.querySelectorAll<HTMLElement>('[data-reveal-group]');
-    groups.forEach((group) => {
-      const items = Array.from(group.querySelectorAll<HTMLElement>('[data-reveal]'));
-      if (items.length === 0) return;
-      items.forEach((el, i) => {
-        el.style.opacity = '0';
-        el.style.transform = 'translateY(6px)';
-        el.style.transition = `opacity 0.5s ease ${i * 60}ms, transform 0.5s ease ${i * 60}ms`;
-      });
-      const observer = new IntersectionObserver(
-        (entries) => {
-          for (const entry of entries) {
-            if (!entry.isIntersecting) continue;
-            items.forEach((el) => {
-              el.style.opacity = '1';
-              el.style.transform = 'none';
-            });
-            observer.unobserve(entry.target);
-          }
-        },
-        { threshold: 0.15 },
-      );
-      observer.observe(group);
-    });
-  }
-</script>
 
 <style>
   .shell {
@@ -129,147 +78,82 @@ import { Optimizer } from '../island/Optimizer';
     flex-direction: column;
   }
 
-  /* ---- Column: comfortable max below 1920, chassis floor at 2K+ ---- */
-  .fold-in {
-    width: 100%;
-    max-width: 1280px;
-    margin-inline: auto;
-    padding-inline: var(--ss-gutter);
-  }
-  @media (min-width: 1920px) {
-    .fold-in {
-      max-width: 1880px;
-    }
-  }
-
-  /* ---- Below-fold sections: V2's editorial air, generous rhythm ---- */
+  /* ---- Below the cover: the cover's left edge and its composition, the
+     heading in the left 44vw and the content from 47vw. ---- */
   .fold {
-    border-top: var(--ss-hairline-w) solid var(--ss-border-strong);
-  }
-  .fold-in {
-    padding-block: var(--ss-space-9);
-  }
-  .fold-k {
-    display: flex;
-    align-items: center;
-    gap: var(--ss-space-3);
-    font-family: var(--ss-font-mono);
-    font-size: var(--ss-fs-kicker);
-    font-weight: var(--ss-w-semibold);
-    letter-spacing: var(--ss-tracking-kicker);
-    text-transform: uppercase;
-    color: var(--ss-text-label);
-  }
-  .fold-k::after {
-    content: '';
-    flex: 1;
-    height: var(--ss-hairline-w);
-    background: var(--ss-border-strong);
-    min-width: var(--ss-space-6);
+    --pad: clamp(20px, 3.4vw, 88px);
+    display: grid;
+    grid-template-columns: minmax(0, calc(44vw - var(--pad))) minmax(0, 1fr);
+    column-gap: 3vw;
+    row-gap: clamp(28px, 2.6vw, 66px);
+    align-items: start;
+    padding: clamp(72px, 7.5vw, 190px) var(--pad);
+    color: var(--ss-text);
   }
   .fold-h {
-    margin-top: var(--ss-space-4);
     font-family: var(--ss-font-display);
+    font-size: clamp(28px, 3.1vw, 80px);
+    line-height: 1.05;
+    letter-spacing: -0.03em;
+    font-weight: 750;
     font-stretch: var(--ss-stretch-display);
-    font-size: clamp(2.2rem, 1.4rem + 2.6vw, 4rem);
-    font-weight: var(--ss-w-semibold);
-    line-height: var(--ss-lh-snug);
-    letter-spacing: var(--ss-tracking-tight);
+    font-variation-settings: 'wdth' 125;
     text-wrap: balance;
-    max-width: 20ch;
   }
-
-  .fold-cards {
-    margin-top: var(--ss-space-7);
-    display: grid;
-    grid-template-columns: repeat(3, minmax(0, 1fr));
-    gap: var(--ss-space-5);
-  }
-  .fold-card {
-    background: var(--ss-surface);
-    border: var(--ss-hairline-w) solid var(--ss-hairline);
-    border-radius: var(--ss-radius-md);
-    box-shadow: var(--ss-edge-lit);
-    padding: var(--ss-space-5);
-  }
-  .fold-card-n {
-    font-family: var(--ss-font-mono);
-    font-size: var(--ss-fs-kicker);
-    font-weight: var(--ss-w-semibold);
-    letter-spacing: var(--ss-tracking-kicker);
-    color: var(--ss-accent-text);
-  }
-  .fold-card-h {
-    margin-top: var(--ss-space-2);
-    font-family: var(--ss-font-display);
-    font-stretch: var(--ss-stretch-display);
-    font-size: var(--ss-fs-h3);
-    font-weight: var(--ss-w-semibold);
-  }
-  .fold-card-p {
-    margin-top: var(--ss-space-3);
-    color: var(--ss-text-muted);
-    line-height: var(--ss-lh-relaxed);
-  }
-
-  .fold-prose {
-    margin-top: var(--ss-space-7);
+  .fold-body {
     display: flex;
     flex-direction: column;
-    gap: var(--ss-space-4);
-    max-width: 68ch;
+    gap: 1em;
   }
-  .fold-prose p {
-    color: var(--ss-text-muted);
-    line-height: var(--ss-lh-relaxed);
+  .fold-steps {
+    gap: clamp(28px, 2.6vw, 66px);
   }
-  .fold-prose code {
+  .fold-step {
+    display: flex;
+    flex-direction: column;
+    gap: 0.5em;
+  }
+  .fold-step-h {
+    font-family: var(--ss-font-display);
+    font-size: clamp(19px, 1.6vw, 40px);
+    font-weight: 650;
+    font-stretch: var(--ss-stretch-display);
+    font-variation-settings: 'wdth' 125;
+  }
+  .fold-body p {
+    max-width: 34em;
+    font-size: clamp(17px, 1.3vw, 32px);
+    line-height: 1.5;
+    text-wrap: pretty;
+    opacity: 0.88;
+  }
+  .fold-body code {
     font-family: var(--ss-font-mono);
     font-size: 0.9em;
-    color: var(--ss-text-body);
   }
 
-  /* ---- Footer ---- */
+  /* ---- Footer: a band like the cover's ---- */
   .foot {
     display: flex;
+    flex-wrap: wrap;
     justify-content: space-between;
-    gap: var(--ss-space-4);
-    border-top: var(--ss-hairline-w) solid var(--ss-hairline);
-    padding: var(--ss-space-4) var(--ss-gutter);
-    font-family: var(--ss-font-mono);
-    font-size: var(--ss-fs-kicker);
-    letter-spacing: var(--ss-tracking-kicker);
-    text-transform: uppercase;
+    gap: 12px 24px;
+    padding: clamp(16px, 1.6vw, 40px) clamp(20px, 3.4vw, 88px);
+    background: var(--ss-surface-2);
+    box-shadow: var(--ss-edge-lit);
+    font-size: clamp(16px, 1.15vw, 26px);
+    font-weight: 500;
   }
   .foot a {
-    color: var(--ss-text-muted);
-    text-decoration: none;
-    transition: color 0.15s ease;
+    color: var(--ss-text);
   }
   .foot a:hover {
-    color: var(--ss-text-body);
+    opacity: 0.8;
   }
 
-  /* ---- Load-in: one orchestrated pass, killed by reduced-motion ---- */
-  .foot {
-    animation: rise 0.5s cubic-bezier(0.22, 1, 0.36, 1) 380ms both;
-  }
-
-  @keyframes rise {
-    from {
-      opacity: 0;
-      translate: 0 12px;
-    }
-    to {
-      opacity: 1;
-      translate: 0 0;
-    }
-  }
-
-  /* ---- Mobile ---- */
   @media (max-width: 900px) {
-    .fold-cards {
-      grid-template-columns: 1fr;
+    .fold {
+      grid-template-columns: minmax(0, 1fr);
     }
   }
 </style>

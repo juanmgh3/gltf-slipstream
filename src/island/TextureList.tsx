@@ -3,7 +3,7 @@
 // plan comes from the same `planForTexture` the pipeline applies, so the row
 // always tells the truth about what an optimize run would do.
 
-import { planForTexture } from '../optimizer/defaults';
+import { DECODABLE, planForTexture } from '../optimizer/defaults';
 import type { QualityPreset, TextureInfo, TextureOverride } from '../optimizer/types';
 import { formatBytes } from './format';
 
@@ -17,10 +17,10 @@ interface TextureListProps {
 }
 
 function planLabel(texture: TextureInfo, preset: QualityPreset, override?: TextureOverride): string {
-  if (override?.exclude) return 'kept as-is';
+  if (override?.exclude || !DECODABLE.includes(texture.mimeType)) return 'Kept as is';
   const plan = planForTexture(texture.roles, preset, override);
-  const encode = plan.lossless ? 'WebP lossless' : `WebP q${plan.quality}`;
-  return plan.maxResolution ? `${encode} · ≤${plan.maxResolution}px` : encode;
+  const encode = plan.lossless ? 'WebP, lossless' : `WebP, quality ${plan.quality}`;
+  return plan.maxResolution ? `${encode}, up to ${plan.maxResolution} px` : encode;
 }
 
 export function TextureList({ textures, preset, overrides, onOverride }: TextureListProps) {
@@ -31,47 +31,51 @@ export function TextureList({ textures, preset, overrides, onOverride }: Texture
           can't push the report panel past the viewport — thead stays pinned while
           rows scroll under it. */}
       <div class="tx-scroll" data-testid="texture-scroll">
-        <table class="tx-table">
-          <thead>
-            <tr>
-              <th scope="col" class="tx-col-texture">
+        {/* The explicit roles keep it a table for screen readers on a phone, where
+            the CSS lays the rows out as blocks. */}
+        <table class="tx-table" role="table">
+          <thead role="rowgroup">
+            <tr role="row">
+              <th role="columnheader" scope="col" class="tx-col-texture">
                 Texture
               </th>
-              <th scope="col" class="tx-col-dims">
-                Dims
+              <th role="columnheader" scope="col" class="tx-col-dims">
+                Size
               </th>
-              <th scope="col" class="tx-col-weight">
+              <th role="columnheader" scope="col" class="tx-col-weight">
                 Weight
               </th>
-              <th scope="col" class="tx-col-plan">
+              <th role="columnheader" scope="col" class="tx-col-plan">
                 Plan
               </th>
-              <th scope="col" class="tx-col-overrides">
-                Overrides
+              <th role="columnheader" scope="col" class="tx-col-overrides">
+                Changes
               </th>
             </tr>
           </thead>
-          <tbody>
+          <tbody role="rowgroup">
             {textures.map((texture) => {
               const override = overrides[texture.id];
               const excluded = override?.exclude === true;
+              const locked = !DECODABLE.includes(texture.mimeType);
               const isLive = !excluded && !!override && Object.keys(override).length > 0;
               return (
                 <tr
+                  role="row"
                   key={texture.id}
                   class={excluded ? 'is-excluded' : undefined}
                   data-testid="texture-row"
                   data-texture-name={texture.name}
                 >
-                  <td class="tx-col-texture tx-name-cell">
+                  <td role="cell" class="tx-col-texture tx-name-cell">
                     <span class="tx-name">{texture.name || `texture ${texture.id}`}</span>
                     <span class="tx-roles">{texture.roles.join(' · ')}</span>
                   </td>
-                  <td class="tx-col-dims">
+                  <td role="cell" class="tx-col-dims">
                     {texture.width}×{texture.height}
                   </td>
-                  <td class="tx-col-weight">{formatBytes(texture.byteLength)}</td>
-                  <td class="tx-col-plan tx-plan-cell">
+                  <td role="cell" class="tx-col-weight">{formatBytes(texture.byteLength)}</td>
+                  <td role="cell" class="tx-col-plan tx-plan-cell">
                     {isLive && (
                       <span class="tx-live-mark" aria-hidden="true">
                         ●
@@ -79,26 +83,27 @@ export function TextureList({ textures, preset, overrides, onOverride }: Texture
                     )}
                     <span class="tx-plan-tag">{planLabel(texture, preset, override)}</span>
                   </td>
-                  <td class="tx-col-overrides tx-overrides-cell">
+                  <td role="cell" class="tx-col-overrides tx-overrides-cell">
                     <div class="tx-overrides">
                       <label class="tx-exclude">
                         <input
                           type="checkbox"
                           aria-label={`Exclude ${texture.name}`}
                           checked={excluded}
+                          disabled={locked}
                           onChange={(e) => onOverride(texture.id, { exclude: e.currentTarget.checked || undefined })}
                         />
-                        exclude
+                        Exclude
                       </label>
                       <label class="tx-quality">
-                        q
+                        Quality
                         <input
                           type="number"
                           aria-label={`Quality for ${texture.name}`}
                           min={0}
                           max={100}
                           placeholder="auto"
-                          disabled={excluded}
+                          disabled={excluded || locked}
                           value={override?.quality ?? ''}
                           // onInput, not onChange: Preact's onChange is the native change
                           // event (fires on blur), so the plan would lag the typed value.
@@ -112,14 +117,14 @@ export function TextureList({ textures, preset, overrides, onOverride }: Texture
                       <label class="tx-maxsize">
                         <select
                           aria-label={`Max size for ${texture.name}`}
-                          disabled={excluded}
+                          disabled={excluded || locked}
                           value={override?.maxResolution ?? ''}
                           onChange={(e) => {
                             const raw = e.currentTarget.value;
                             onOverride(texture.id, { maxResolution: raw === '' ? undefined : Number(raw) });
                           }}
                         >
-                          <option value="">no cap</option>
+                          <option value="">No cap</option>
                           {MAX_SIZES.map((size) => (
                             <option key={size} value={String(size)}>
                               ≤{size}px

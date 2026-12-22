@@ -10,19 +10,17 @@ import type { Document } from '@gltf-transform/core';
 import { EXTTextureWebP } from '@gltf-transform/extensions';
 import { dedup, draco, prune, weld } from '@gltf-transform/functions';
 import { createWebIO } from './draco';
-import { DRACO_OPTS, planForTexture } from './defaults';
+import { DECODABLE, DRACO_OPTS, planForTexture } from './defaults';
 import { readModel } from './read';
 import { detectTextureRoles } from './roles';
 import { reencodeToWebP } from './textures';
 import type { ModelReport, OptimizeResult, OptimizeSettings, Progress } from './types';
 
-const DECODABLE = ['image/png', 'image/jpeg', 'image/webp'];
-
 export function shouldCompressGeometry(report: Pick<ModelReport, 'features'>): boolean {
   return !report.features.hasMorphTargets && !report.features.hasSkinning;
 }
 
-export interface DocumentOptimizeOutcome {
+interface DocumentOptimizeOutcome {
   perTexture: OptimizeResult['perTexture'];
   texturesBefore: number;
   texturesAfter: number;

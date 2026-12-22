@@ -19,7 +19,7 @@ function imageSizes(glb: Uint8Array): Map<string, number> {
   return new Map(json.images.map((image) => [image.name, json.bufferViews[image.bufferView].byteLength]));
 }
 
-test('click-to-try → result → compare, end to end on the demo model — Scenario: demo saves more on Balanced', async ({ page }) => {
+test('click-to-try → result → compare, end to end on the demo model — Scenario: demo saves more on Balanced — Scenario: privacy holds end to end', async ({ page }) => {
   const pageErrors: string[] = [];
   page.on('pageerror', (error) => pageErrors.push(String(error)));
   // Same rule as the load-path privacy test: same-origin static GETs and the licensed
@@ -75,6 +75,16 @@ test('click-to-try → result → compare, end to end on the demo model — Scen
     undefined,
     { timeout: RUN_TIMEOUT },
   );
+
+  // A preset change re-runs and its download is a local blob too: the privacy
+  // rule holds across the whole session, not just the first run.
+  await page.getByRole('button', { name: 'Aggressive' }).click();
+  await expect(results).toHaveAttribute('data-preset', 'aggressive', { timeout: RUN_TIMEOUT });
+  await expect(results).toHaveAttribute('aria-busy', 'false');
+  const secondDownload = page.waitForEvent('download');
+  await results.getByRole('link', { name: /download/i }).click();
+  const aggressive = new Uint8Array(readFileSync(await (await secondDownload).path()));
+  expect(aggressive.byteLength).toBeLessThan(output.byteLength);
 
   expect(pageErrors).toEqual([]);
   expect(offenders).toEqual([]);

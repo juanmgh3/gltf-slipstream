@@ -12,38 +12,42 @@ processed entirely on your machine.</p>
 ---
 
 Drop a `.glb` (or fully-embedded `.gltf`) into the page and Slipstream analyzes it,
-re-encodes every texture to WebP, compresses the geometry with DRACO, and hands you
-back a smaller GLB — all inside a Web Worker in your browser tab. There is no
-server, no upload, no account.
+re-encodes its textures to WebP (keeping any original that is already smaller),
+compresses the geometry with DRACO, and hands you back a smaller GLB — all inside a
+Web Worker in your browser tab. There is no server, no upload, no account.
 
 ## Privacy is architectural
 
 Your model never leaves your machine: file → `ArrayBuffer` → Web Worker → download
 blob. This codebase has no upload path, and the end-to-end suite asserts **zero
-non-local network requests during a full optimize run** on every build. All wasm
+non-local network requests during a full optimize run**. All wasm
 (DRACO encoder/decoder, image codecs) is served from the app's own origin.
 
 ## What it does
 
-- **Analysis report** — vertex/primitive/texture counts, per-texture roles derived
-  from how materials actually bind them (baseColor, normal, metallic-roughness,
-  occlusion, emissive), and feature detection: animation, skinning, morph targets.
+- **Model analysis** — vertex and texture counts, per-texture roles derived from how
+  materials actually bind them (baseColor, normal, metallic-roughness, occlusion,
+  emissive), and a warning when the model has animation, skinning or morph targets.
 - **Textures → WebP** — real libwebp (via [jSquash](https://github.com/jamsinclair/jSquash)),
   with per-role fidelity defaults: color maps (sRGB) go lossy at high quality; data
   maps (normals, metallic-roughness, occlusion — linear) stay **lossless** unless you
   explicitly opt into the aggressive preset, because lossy WebP visibly corrupts
-  normal data. Downscaling is Lanczos3 and never upscales.
+  normal data. Downscaling is Lanczos3 and never upscales. If the WebP is not
+  smaller than the original, the original stays, unless you set that texture's
+  quality or max size yourself.
 - **Geometry → DRACO** — `KHR_draco_mesh_compression` with tuned quantization.
   Automatically **skipped** when the model has skinning or morph targets: DRACO
   doesn't cover morph deltas and its re-indexing risks joint corruption, so those
   models keep their geometry and still get the texture savings.
 - **Presets + per-texture overrides** — maximum / balanced / aggressive globally;
-  exclude, quality, and max-resolution per texture. The plan shown in the texture
-  table is the exact plan the pipeline executes.
+  exclude, quality, and max-resolution per texture. The texture list shows the
+  encoding planned for each texture; one whose WebP would come out heavier keeps
+  its original instead.
 - **Before/after compare** — a slider-wipe stage over two synchronized
   `<model-viewer>` cameras, rendering the actual optimized bytes.
-- **Honest numbers** — the results breakdown shows growth as well as savings; a
-  category that got bigger says so in red, it is never hidden.
+- **Honest numbers** — the result says how much lighter the file got, or how much
+  heavier when it grew, and the band below shows the six heaviest textures with
+  their new weight next to the original.
 
 Try it with the bundled demo model: NASA/JPL-Caltech's Perseverance rover
 (CC0, 213k vertices, 24 textures — see [`public/demo/ATTRIBUTION.md`](public/demo/ATTRIBUTION.md)).

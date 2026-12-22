@@ -3,12 +3,12 @@
 
 import { int } from './format';
 
-export const MAX_DOTS = 120;
+const MAX_DOTS = 120;
 
 const KB = 1024;
 const MB = 1024 * 1024;
 
-export interface DotMeter {
+interface DotMeter {
   unit: string; // what one dot is worth, e.g. "0.1 MB"
   total: number;
   filled: number; // the dots the download weighs

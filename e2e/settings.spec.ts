@@ -5,7 +5,7 @@
 // half (excluded texture unchanged & not WebP in the output GLB) needs the
 // optimize run and lives in optimize-run.spec.ts.
 import { test, expect, type Page } from '@playwright/test';
-import { denseGlb, plainGlb } from '../test/fixtures/generate';
+import { denseGlb, ktx2Glb, plainGlb } from '../test/fixtures/generate';
 
 async function loadModel(page: Page, name: string, bytes: Uint8Array) {
   await page.goto('/');
@@ -44,49 +44,49 @@ test('changing the preset shifts the shown per-texture defaults', async ({ page 
   await loadPlain(page);
   // balanced (default): color maps lossy q85, data maps lossless, no cap.
   await openTextures(page);
-  await expect(row(page, 'base')).toContainText('WebP q85');
-  await expect(row(page, 'normal')).toContainText('WebP lossless');
+  await expect(row(page, 'base')).toContainText('WebP, quality 85');
+  await expect(row(page, 'normal')).toContainText('WebP, lossless');
   await page.keyboard.press('Escape');
 
   await page.getByRole('button', { name: 'Aggressive' }).click();
   await openTextures(page);
-  await expect(row(page, 'base')).toContainText('WebP q75');
-  await expect(row(page, 'base')).toContainText('≤2048px');
-  await expect(row(page, 'normal')).toContainText('WebP q90');
+  await expect(row(page, 'base')).toContainText('WebP, quality 75');
+  await expect(row(page, 'base')).toContainText('up to 2048 px');
+  await expect(row(page, 'normal')).toContainText('WebP, quality 90');
   await page.keyboard.press('Escape');
 
   await page.getByRole('button', { name: 'Maximum' }).click();
   await openTextures(page);
-  await expect(row(page, 'base')).toContainText('WebP q95');
-  await expect(row(page, 'normal')).toContainText('WebP lossless');
+  await expect(row(page, 'base')).toContainText('WebP, quality 95');
+  await expect(row(page, 'normal')).toContainText('WebP, lossless');
 });
 
 test('excluding a texture is reflected in its row only', async ({ page }) => {
   await loadPlain(page);
   await openTextures(page);
   await row(page, 'base').getByRole('checkbox', { name: /exclude/i }).check();
-  await expect(row(page, 'base')).toContainText('kept as-is');
-  await expect(row(page, 'normal')).toContainText('WebP lossless');
+  await expect(row(page, 'base')).toContainText('Kept as is');
+  await expect(row(page, 'normal')).toContainText('WebP, lossless');
   // And back: unchecking restores the plan.
   await row(page, 'base').getByRole('checkbox', { name: /exclude/i }).uncheck();
-  await expect(row(page, 'base')).toContainText('WebP q85');
+  await expect(row(page, 'base')).toContainText('WebP, quality 85');
 });
 
 test('a per-texture quality override opts that texture into lossy', async ({ page }) => {
   await loadPlain(page);
   await openTextures(page);
   await row(page, 'normal').getByRole('spinbutton', { name: /quality/i }).fill('60');
-  await expect(row(page, 'normal')).toContainText('WebP q60');
+  await expect(row(page, 'normal')).toContainText('WebP, quality 60');
   // Clearing the override returns to the preset default.
   await row(page, 'normal').getByRole('spinbutton', { name: /quality/i }).clear();
-  await expect(row(page, 'normal')).toContainText('WebP lossless');
+  await expect(row(page, 'normal')).toContainText('WebP, lossless');
 });
 
 test('a per-texture max-resolution override caps the plan', async ({ page }) => {
   await loadPlain(page);
   await openTextures(page);
   await row(page, 'base').getByRole('combobox', { name: /max size/i }).selectOption('1024');
-  await expect(row(page, 'base')).toContainText('≤1024px');
+  await expect(row(page, 'base')).toContainText('up to 1024 px');
 });
 
 test('Escape closes the dialog without applying, drops the draft and returns focus', async ({ page }) => {
@@ -100,7 +100,7 @@ test('Escape closes the dialog without applying, drops the draft and returns foc
 
   await openTextures(page);
   await expect(row(page, 'base').getByRole('checkbox', { name: /exclude/i })).not.toBeChecked();
-  await expect(row(page, 'base')).toContainText('WebP q85');
+  await expect(row(page, 'base')).toContainText('WebP, quality 85');
 });
 
 test('a click on the backdrop closes the dialog; the close button does too', async ({ page }) => {
@@ -131,3 +131,49 @@ test('a model with one texture offers "1 texture"', async ({ page }) => {
   await openTextures(page);
   await expect(dialog(page).getByTestId('texture-row')).toHaveCount(1);
 });
+
+test('a texture the optimizer cannot read says it is kept and offers no changes', async ({ page }) => {
+  await loadModel(page, 'ktx2.glb', await ktx2Glb());
+  await openTextures(page);
+  await expect(row(page, 'base')).toContainText('Kept as is');
+  await expect(row(page, 'base').getByRole('checkbox')).toBeDisabled();
+  await expect(row(page, 'base').getByRole('spinbutton')).toBeDisabled();
+  await expect(row(page, 'base').getByRole('combobox')).toBeDisabled();
+  await expect(row(page, 'normal')).toContainText('WebP, lossless');
+  await expect(row(page, 'normal').getByRole('checkbox')).toBeEnabled();
+});
+
+test('the "Size" head is as bright as the others', async ({ page }) => {
+  await loadPlain(page);
+  await openTextures(page);
+  const opacities = await dialog(page)
+    .locator('thead th')
+    .evaluateAll((cells) => cells.map((cell) => getComputedStyle(cell).opacity));
+  expect(new Set(opacities)).toEqual(new Set(['1']));
+});
+
+for (const width of [360, 400]) {
+  test(`the dialog never scrolls sideways or cuts a control at ${width} px`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 860 });
+    await loadPlain(page);
+    await openTextures(page);
+    await page.evaluate(() => document.fonts.ready);
+    const scroll = page.getByTestId('texture-scroll');
+    expect(await scroll.evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(0);
+    // The controls end where the weight above them ends.
+    const weight = (await row(page, 'base').locator('.tx-col-weight').boundingBox())!;
+    const select = (await row(page, 'base').getByRole('combobox').boundingBox())!;
+    expect(select.x + select.width).toBeLessThanOrEqual(weight.x + weight.width + 0.5);
+    const missing = await row(page, 'base')
+      .getByRole('combobox')
+      .evaluate((el) => {
+        const natural = el.cloneNode(true) as HTMLElement;
+        natural.style.cssText = 'position: absolute; width: max-content';
+        el.parentElement!.append(natural);
+        const width = natural.offsetWidth;
+        natural.remove();
+        return width - (el as HTMLElement).offsetWidth;
+      });
+    expect(missing).toBeLessThanOrEqual(0);
+  });
+}

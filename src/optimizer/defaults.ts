@@ -8,6 +8,9 @@
 import type { DracoOptions } from '@gltf-transform/functions';
 import type { QualityPreset, TextureOverride, TextureRole } from './types';
 
+/** What the pipeline can re-encode; any other codec (KTX2/Basis) stays as it is. */
+export const DECODABLE = ['image/png', 'image/jpeg', 'image/webp'];
+
 export interface WebPPlan {
   lossless: boolean;
   quality: number; // 0..100 (in lossless mode: compression effort)

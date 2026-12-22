@@ -1,5 +1,5 @@
 /* Optimizer island styles. Global by nature (Astro's style scoping can't reach
-   Preact-rendered DOM), namespaced by .cover-* / .report / .rp-*. */
+   Preact-rendered DOM), namespaced by .cover-* / .rs-* / .cv-* / .tx-*. */
 
 /* ---- Cover (Carbón): the island owns the first viewport, header included.
    Sizes are the mockup's own clamp()/min() expressions, tuned for 2560x1254.
@@ -14,13 +14,7 @@
   background: var(--ss-wash-top), var(--ss-bg);
   color: var(--ss-text);
   font-family: var(--ss-font-sans);
-  /* The texture band's height, defined once: the band takes it as its
-     height and the stage stops there. */
   --thumb: clamp(52px, 4.4vw, 112px);
-  --band-pad: clamp(16px, 1.6vw, 40px);
-  --band-gap: clamp(14px, 1.6vw, 42px);
-  --band-rows: 1;
-  --dock: calc(var(--band-rows) * var(--thumb) + (var(--band-rows) - 1) * var(--band-gap) + 2 * var(--band-pad));
 }
 
 .cover-head {
@@ -205,20 +199,6 @@
   font-variation-settings: 'wdth' 125;
 }
 
-/* The report, run and result views sit in a centred column under the header. */
-.cover-work {
-  flex: 1;
-  width: 100%;
-  max-width: 1280px;
-  margin-inline: auto;
-  padding: var(--ss-space-6) var(--ss-gutter);
-  color: var(--ss-text-body);
-}
-@media (min-width: 1920px) {
-  .cover-work {
-    max-width: 1880px;
-  }
-}
 
 @media (max-width: 760px) {
   .cover-text {
@@ -239,14 +219,35 @@
 }
 
 /* ---- Result screen (Carbón): the numbers in the left column, the
-   before/after stage from the top of the page down on the right. The header
-   floats over the stage; only its link takes pointers. ---- */
+   before/after stage from the top of the page down to the band on the right.
+   The header floats over the stage; only its link takes pointers. A grid, so
+   the stage ends exactly at the band whatever its height, or at the bottom
+   when there is none. ---- */
+.cover.is-result {
+  display: grid;
+  grid-template-columns: 44vw minmax(0, 1fr);
+  grid-template-rows: auto 1fr auto;
+}
+.is-result > .cover-head {
+  grid-row: 1;
+  grid-column: 1 / -1;
+}
+.is-result > .rs-col {
+  grid-row: 2;
+  grid-column: 1;
+}
+.is-result > .cv-stage {
+  grid-row: 1 / 3;
+  grid-column: 2;
+}
+.is-result > .rs-band {
+  grid-row: 3;
+  grid-column: 1 / -1;
+}
 .rs-col {
   position: relative;
   z-index: 2;
-  flex: 1;
   box-sizing: border-box;
-  width: 44vw;
   display: flex;
   flex-direction: column;
   justify-content: center;
@@ -395,18 +396,13 @@ button.cover-gh {
   position: relative;
   z-index: 3;
   box-sizing: border-box;
-  min-height: var(--dock);
   display: grid;
   grid-template-columns: repeat(6, minmax(0, 1fr)) auto;
   align-items: center;
-  align-content: center;
-  gap: var(--band-gap);
-  padding: var(--band-pad) clamp(20px, 3.4vw, 88px);
+  gap: clamp(14px, 1.6vw, 42px);
+  padding: clamp(16px, 1.6vw, 40px) clamp(20px, 3.4vw, 88px);
   background: var(--ss-surface-2);
   box-shadow: inset 0 1px 0 var(--ss-border-strong);
-}
-.cover:has(> .rs-band) .cv-stage {
-  bottom: var(--dock);
 }
 .rs-band-item {
   display: flex;
@@ -461,24 +457,13 @@ button.cover-gh {
   outline-offset: 3px;
 }
 @media (max-width: 1100px) {
-  .cover {
-    --band-rows: 3;
-  }
   .rs-band {
     grid-template-columns: repeat(3, minmax(0, 1fr));
   }
 }
 @media (max-width: 760px) {
-  .cover {
-    --band-rows: 4;
-  }
   .rs-band {
-    order: 2; /* after the numbers on a phone */
     grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
-  /* The stage is in the flow here: an offset would only shift it. */
-  .cover:has(> .rs-band) .cv-stage {
-    bottom: 0;
   }
 }
 
@@ -543,12 +528,8 @@ button.cover-gh {
    its own layer, masked like the optimized viewer. Masks take alpha only, so
    `black` here is opacity, not a colour. ---- */
 .cv-stage {
-  position: absolute;
+  position: relative;
   z-index: 1;
-  left: 44vw;
-  right: 0;
-  top: 0;
-  bottom: 0;
 }
 .cv-glow {
   position: absolute;
@@ -643,297 +624,82 @@ button.cover-gh {
   outline-offset: 3px;
 }
 
+/* A phone reads top to bottom: header, stage, numbers, band. */
 @media (max-width: 760px) {
-  .cv-stage {
-    position: relative;
-    left: 0;
+  .cover.is-result {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: auto auto 1fr auto;
+  }
+  .is-result > .cover-head,
+  .is-result > .cv-stage,
+  .is-result > .rs-col,
+  .is-result > .rs-band {
+    grid-column: 1;
+  }
+  .is-result > .cv-stage {
+    grid-row: 2;
     height: 96vw;
+  }
+  .is-result > .rs-col {
+    grid-row: 3;
+  }
+  .is-result > .rs-band {
+    grid-row: 4;
   }
   .cv-labels {
     top: 14px;
   }
   .rs-col {
-    order: 1; /* the stage comes first on a phone */
-    width: auto;
     padding-top: 24px;
     padding-bottom: 32px;
   }
+  .rs-meter,
+  .presets {
+    width: 100%;
+  }
 }
 
-/* ---- Model report (loaded state, same panel footprint) ---- */
-.report {
-  min-height: min(440px, 56vh);
-  /* Containment backstop: the texture table bounds itself internally, but
-     this caps the panel too so it can never exceed the viewport regardless of
-     how much other report content (warnings, features) stacks above the table. */
-  max-height: 96dvh;
-  overflow-y: auto;
-  background: var(--ss-surface);
-  border: var(--ss-hairline-w) solid var(--ss-border-strong);
-  clip-path: polygon(
-    0 0,
-    calc(100% - var(--ss-radius-xl)) 0,
-    100% var(--ss-radius-xl),
-    100% 100%,
-    0 100%
-  );
-  display: flex;
-  flex-direction: column;
-  gap: var(--ss-space-5);
-  padding: var(--ss-space-6);
-  animation: island-rise 0.4s cubic-bezier(0.22, 1, 0.36, 1) both;
-}
-
-.rp-head {
-  display: flex;
-  flex-direction: column;
-  gap: var(--ss-space-1);
-  border-bottom: var(--ss-hairline-w) solid var(--ss-hairline);
-  padding-bottom: var(--ss-space-4);
-}
-
-/* "Loaded" is the live state → it carries the amber (accent-as-text rule). */
-.rp-status {
-  font-family: var(--ss-font-mono);
-  font-size: var(--ss-fs-kicker);
-  font-weight: var(--ss-w-semibold);
-  letter-spacing: var(--ss-tracking-kicker);
-  text-transform: uppercase;
-  color: var(--ss-accent-text);
-}
-.rp-status::before {
-  content: '';
-  display: inline-block;
-  width: 0.5em;
-  height: 0.5em;
-  margin-right: 0.6em;
-  background: var(--ss-accent);
-  border-radius: var(--ss-radius-pill);
-}
-
-.rp-name {
-  font-family: var(--ss-font-display);
-  font-stretch: var(--ss-stretch-display);
-  font-size: var(--ss-fs-h3);
-  font-weight: var(--ss-w-semibold);
-  letter-spacing: var(--ss-tracking-tight);
-  overflow-wrap: anywhere;
-}
-.rp-meta {
-  font-family: var(--ss-font-mono);
-  font-size: var(--ss-fs-small);
-  color: var(--ss-text-muted);
-}
-
-/* ---- Instrument row ("the garage"): identity figures as raw telemetry —
-   large wide Mona Sans numerals on a lit surface card, counting up once on
-   state entry (see Optimizer.tsx's useCountUp). ---- */
-.rp-instruments {
-  display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
-  gap: var(--ss-space-3);
-}
-.rp-instrument {
-  display: flex;
-  flex-direction: column;
-  gap: var(--ss-space-1);
-  background: var(--ss-cell-bg);
-  border: var(--ss-hairline-w) solid var(--ss-hairline);
-  border-radius: var(--ss-radius-md);
-  box-shadow: var(--ss-edge-lit);
-  padding: var(--ss-space-3) var(--ss-space-3) var(--ss-space-2);
-}
-.rp-instrument-fig {
-  margin: 0;
-  font-family: var(--ss-font-display);
-  font-stretch: var(--ss-stretch-display);
-  font-size: var(--ss-fs-h2);
-  font-weight: var(--ss-w-semibold);
-  font-variant-numeric: tabular-nums;
-  letter-spacing: var(--ss-tracking-tight);
-  overflow-wrap: anywhere;
-}
-.rp-instrument-label {
-  margin: 0;
-  font-family: var(--ss-font-mono);
-  font-size: var(--ss-fs-kicker);
-  letter-spacing: var(--ss-tracking-kicker);
-  text-transform: uppercase;
-  color: var(--ss-text-muted);
-}
-
-.rp-features {
-  font-family: var(--ss-font-mono);
-  font-size: var(--ss-fs-small);
-  color: var(--ss-text-muted);
-}
-
-/* Warnings as flags (an accent-rule exception: amber marks these because they
-   are the one static thing the rule explicitly carves out for —
-   "elevated, flagged" reads differently than a plain error list). */
-.rp-warnings {
-  display: flex;
-  flex-direction: column;
-  gap: var(--ss-space-2);
-}
-.rp-flag {
-  margin: 0;
-  font-family: var(--ss-font-mono);
-  font-size: var(--ss-fs-small);
-  line-height: var(--ss-lh-snug);
-  color: var(--ss-text-body);
-  background: var(--ss-cell-bg);
-  border-left: 3px solid var(--ss-accent);
-  border-radius: 0 var(--ss-radius-xs) var(--ss-radius-xs) 0;
-  padding: var(--ss-space-2) var(--ss-space-3);
-}
-
-/* ---- Controls: quality preset ---- */
-.controls {
-  display: flex;
-  align-items: center;
-  gap: var(--ss-space-4);
-  border: 0;
-  padding: 0;
-}
-.ct-legend {
-  float: left; /* keep the legend inline with the options */
-  padding: 0;
-  font-family: var(--ss-font-mono);
-  font-size: var(--ss-fs-kicker);
-  letter-spacing: var(--ss-tracking-kicker);
-  text-transform: uppercase;
-  color: var(--ss-text-label);
-}
-.ct-options {
-  display: flex;
-  gap: 2px;
-  padding: 2px;
-  border: var(--ss-hairline-w) solid var(--ss-border-strong);
-  border-radius: var(--ss-radius-pill);
-}
-.ct-option {
-  position: relative;
-  font-family: var(--ss-font-mono);
-  font-size: var(--ss-fs-small);
-  color: var(--ss-text-muted);
-  padding: var(--ss-space-1) var(--ss-space-3);
-  border-radius: var(--ss-radius-pill);
-  cursor: pointer;
-  transition: color 0.15s ease, background 0.15s ease, box-shadow 0.15s ease;
-}
-/* Inactive segments brighten on hover — a hint, never a fill (the fill is
-   reserved for the live/active segment, per the accent rule). */
-.ct-option:not(.is-active):hover {
-  color: var(--ss-text-body);
-  box-shadow: inset 0 0 0 1px var(--ss-accent-line);
-}
-/* The active preset is the live thing → accent fill with ink on top. */
-.ct-option.is-active {
-  background: var(--ss-accent);
-  color: var(--ss-accent-ink);
-  font-weight: var(--ss-w-semibold);
-}
-.ct-input {
-  position: absolute;
-  inset: 0;
-  opacity: 0;
-  cursor: pointer;
-  margin: 0;
-}
-.ct-input:focus-visible {
-  opacity: 1;
-  appearance: none;
-  outline: 2px solid var(--ss-focus-ring);
-  outline-offset: 2px;
-}
-
-/* ---- Texture list (the timing table) ---- */
+/* ---- Texture list, inside the dialog: sans, sentence case, nothing under
+   15 px; secondary text is the text colour at 0.88. ---- */
 .textures {
   display: flex;
   flex-direction: column;
   gap: var(--ss-space-3);
   min-height: 0;
 }
-/* Bounded scroll region: fixed max-height regardless of row count is what kills
-   the over-extension bug — 24 rows scroll inside, they never grow the panel. */
+/* Bounded scroll region: 24 rows scroll inside, the head stays pinned. */
 .tx-scroll {
   max-height: clamp(280px, 44vh, 460px);
   overflow-y: auto;
   border: var(--ss-hairline-w) solid var(--ss-hairline);
   border-radius: var(--ss-radius-md);
   background: var(--ss-card-bg);
-  box-shadow: var(--ss-edge-lit);
 }
 .tx-table {
   width: 100%;
   border-collapse: separate;
   border-spacing: 0;
-  font-family: var(--ss-font-mono);
-  font-size: var(--ss-fs-small);
+  font-size: clamp(15px, 1.08vw, 26px);
+  line-height: 1.4;
 }
 .tx-table thead th {
   position: sticky;
   top: 0;
   z-index: 1;
-  /* Opaque, matching the container: rows must scroll cleanly under the thead. */
+  /* Opaque, matching the container: rows must scroll cleanly under the head. */
   background: var(--ss-card-bg);
   text-align: left;
-  font-family: var(--ss-font-mono);
-  font-size: var(--ss-fs-kicker);
-  font-weight: var(--ss-w-semibold);
-  letter-spacing: var(--ss-tracking-kicker);
-  text-transform: uppercase;
-  color: var(--ss-text-muted);
-  padding: var(--ss-space-2) var(--ss-space-3);
+  font-weight: 600;
+  padding: 0.6em 0.8em;
   border-bottom: var(--ss-hairline-w) solid var(--ss-border-strong);
 }
-.tx-table thead th.tx-col-dims,
-.tx-table thead th.tx-col-weight {
-  text-align: right;
-}
 .tx-table tbody td {
-  height: 36px;
-  padding: 0 var(--ss-space-3);
+  padding: 0.6em 0.8em;
   border-bottom: var(--ss-hairline-w) solid var(--ss-hairline);
-  color: var(--ss-text-muted);
   vertical-align: middle;
-  transition:
-    transform 0.15s ease,
-    background 0.15s ease,
-    box-shadow 0.15s ease;
 }
 .tx-table tbody tr:last-child td {
   border-bottom: 0;
-}
-/* Row hover: inset amber ring built from per-cell insets (box-shadow
-   doesn't reliably paint on <tr> across engines) + a 2px nudge right. */
-.tx-table tbody tr:hover td {
-  background: var(--ss-surface);
-  transform: translateX(2px);
-  box-shadow:
-    inset 0 1px 0 var(--ss-accent-line),
-    inset 0 -1px 0 var(--ss-accent-line);
-}
-.tx-table tbody tr:hover td:first-child {
-  box-shadow:
-    inset 0 1px 0 var(--ss-accent-line),
-    inset 0 -1px 0 var(--ss-accent-line),
-    inset 1px 0 0 var(--ss-accent-line);
-}
-.tx-table tbody tr:hover td:last-child {
-  box-shadow:
-    inset 0 1px 0 var(--ss-accent-line),
-    inset 0 -1px 0 var(--ss-accent-line),
-    inset -1px 0 0 var(--ss-accent-line);
-}
-@media (prefers-reduced-motion: reduce) {
-  .tx-table tbody td {
-    transition: none;
-  }
-  .tx-table tbody tr:hover td {
-    transform: none;
-  }
 }
 /* Excluded is a true disabled state — the one place --ss-text-faint is allowed. */
 .tx-table tbody tr.is-excluded td {
@@ -944,22 +710,25 @@ button.cover-gh {
 }
 .tx-name {
   display: block;
-  color: var(--ss-text-body);
-  font-weight: var(--ss-w-medium);
+  font-weight: 600;
   overflow-wrap: anywhere;
+}
+.tx-roles,
+td.tx-col-dims {
+  opacity: 0.88;
 }
 .tx-roles {
   display: block;
-  font-size: var(--ss-fs-kicker);
-  letter-spacing: var(--ss-tracking-kicker);
-  text-transform: uppercase;
-  color: var(--ss-text-muted);
 }
 .tx-col-dims,
 .tx-col-weight {
   text-align: right;
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
+}
+.tx-table thead th.tx-col-dims,
+.tx-table thead th.tx-col-weight {
+  text-align: right;
 }
 .tx-plan-cell {
   white-space: nowrap;
@@ -968,15 +737,13 @@ button.cover-gh {
    preset default — never a fill, text only. */
 .tx-live-mark {
   color: var(--ss-accent-text);
-  margin-right: var(--ss-space-1);
+  margin-right: 0.3em;
 }
 .tx-plan-tag {
   display: inline-block;
-  /* Sharp corners = raw data, deliberately. */
   border: var(--ss-hairline-w) solid var(--ss-border);
   border-radius: var(--ss-radius-xs);
-  padding: 1px var(--ss-space-1);
-  color: var(--ss-text-muted);
+  padding: 0.1em 0.4em;
 }
 .tx-overrides-cell {
   white-space: nowrap;
@@ -984,390 +751,99 @@ button.cover-gh {
 .tx-overrides {
   display: flex;
   align-items: center;
-  gap: var(--ss-space-4);
-  font-family: var(--ss-font-mono);
-  font-size: var(--ss-fs-kicker);
-  color: var(--ss-text-label);
+  gap: 1.2em;
 }
-.tx-exclude {
+.tx-exclude,
+.tx-quality {
   display: flex;
   align-items: center;
-  gap: var(--ss-space-2);
+  gap: 0.4em;
+}
+.tx-exclude {
   cursor: pointer;
-  text-transform: uppercase;
-  letter-spacing: var(--ss-tracking-kicker);
 }
 .tx-exclude input {
   accent-color: var(--ss-accent);
 }
-.tx-quality {
-  display: flex;
-  align-items: center;
-  gap: var(--ss-space-1);
-}
-.tx-quality input {
-  width: 5ch;
-  background: var(--ss-cell-bg);
-  border: var(--ss-hairline-w) solid var(--ss-border);
-  border-radius: var(--ss-radius-xs);
-  font-family: var(--ss-font-mono);
-  font-size: var(--ss-fs-small);
-  padding: 2px var(--ss-space-1);
-}
+.tx-quality input,
 .tx-maxsize select {
   background: var(--ss-cell-bg);
   border: var(--ss-hairline-w) solid var(--ss-border);
   border-radius: var(--ss-radius-xs);
-  font-family: var(--ss-font-mono);
-  font-size: var(--ss-fs-small);
-  padding: 2px var(--ss-space-1);
+  padding: 0.15em 0.35em;
+}
+/* Wide enough for the whole "auto" placeholder next to the spin buttons. */
+.tx-quality input {
+  width: 4.6em;
 }
 .tx-quality input:disabled,
 .tx-maxsize select:disabled {
   opacity: 0.4;
 }
 
-/* ---- Actions row + accent button ---- */
-.rp-actions {
-  margin-top: auto;
-  display: flex;
-  align-items: center;
-  gap: var(--ss-space-4);
-}
-.btn-accent {
-  background: var(--ss-accent);
-  color: var(--ss-accent-ink);
-  border: 0;
-  font-family: var(--ss-font-sans);
-  font-weight: var(--ss-w-semibold);
-  font-size: var(--ss-fs-small);
-  text-decoration: none;
-  padding: var(--ss-space-2) var(--ss-space-5);
-  cursor: pointer;
-  clip-path: polygon(
-    0 0,
-    calc(100% - var(--ss-notch)) 0,
-    100% var(--ss-notch),
-    100% 100%,
-    0 100%
-  );
-  transition: filter 0.15s ease, translate 0.15s ease;
-}
-.btn-accent:hover {
-  filter: brightness(1.06);
-  translate: 0 -1px;
-}
-.btn-accent:active {
-  translate: 0 0;
-  filter: brightness(0.97);
-}
-
-.rp-error {
-  font-family: var(--ss-font-mono);
-  font-size: var(--ss-fs-small);
-  line-height: var(--ss-lh-snug);
-  color: var(--ss-danger);
-}
-
-/* ---- Optimizing view (sectors) ----
-   Phases read as sectors (S1/S2/S3): a segmented track per sector, gapped so
-   each reads as its own instrument, rounded end-caps on the OUTER ends only
-   (the flex gap + per-position radius below is what gives the inner edges
-   their square meeting line). The live sector emits (glow-live + amber
-   fill); completed sectors settle flat (accent-soft); pending stays a
-   hairline outline. Labels sit OUTSIDE the track, in mono kickers. */
-.optimizing {
-  justify-content: center;
-  gap: var(--ss-space-5);
-}
-.op-sectors {
-  display: flex;
-  gap: 3px;
-}
-.op-sector {
-  flex: 1;
-  display: flex;
-  flex-direction: column;
-  gap: var(--ss-space-2);
-  min-width: 0;
-}
-.op-sector-label {
-  margin: 0;
-  font-family: var(--ss-font-mono);
-  font-size: var(--ss-fs-kicker);
-  font-weight: var(--ss-w-semibold);
-  letter-spacing: var(--ss-tracking-kicker);
-  text-transform: uppercase;
-  color: var(--ss-text-muted);
-}
-.op-sector-track {
-  height: 8px;
-  background: var(--ss-cell-bg);
-  border: var(--ss-hairline-w) solid var(--ss-hairline);
-  overflow: hidden;
-}
-/* Outer end-caps only: first sector rounds its left corners, last sector its
-   right corners; the two inner edges (between sectors) stay square. */
-.op-sector:first-child .op-sector-track {
-  border-radius: var(--ss-radius-pill) 0 0 var(--ss-radius-pill);
-}
-.op-sector:last-child .op-sector-track {
-  border-radius: 0 var(--ss-radius-pill) var(--ss-radius-pill) 0;
-}
-.op-sector-fill {
-  height: 100%;
-  width: 0;
-  background: var(--ss-accent-soft);
-  transition: width 0.2s ease;
-}
-.op-sector.is-live .op-sector-label {
-  color: var(--ss-accent-text);
-}
-.op-sector.is-live .op-sector-track {
-  border-color: var(--ss-accent-line);
-  box-shadow: var(--ss-glow-live);
-}
-.op-sector.is-live .op-sector-fill {
-  background: var(--ss-accent);
-}
-.op-sector.is-done .op-sector-fill {
-  background: var(--ss-accent-soft);
-}
-@media (prefers-reduced-motion: reduce) {
-  .op-sector-fill {
-    transition: none;
+/* On a phone each row is a small block: name and roles beside the weight,
+   then the plan, then the controls; the size selector wraps when it does not
+   fit whole. */
+@media (max-width: 760px) {
+  .tx-dialog {
+    width: calc(100vw - 16px);
   }
-}
-.op-ticker {
-  text-align: center;
-  font-family: var(--ss-font-mono);
-  font-size: var(--ss-fs-small);
-  color: var(--ss-text-muted);
-}
-
-/* ---- Results view ----
-   The delta is the hero: gradient TEXT (never a halo around the glyphs) on a
-   card that carries the glow instead — the accent rule, literally. The card
-   is one of the notch's 2-3 reserved frames. Sizes flank it in
-   mono/tabular-nums; the breakdown below is two truthful before→after bars,
-   cold data colors only (--ss-positive/--ss-danger), never amber. */
-/* Results packs one more section (the hero) above the wipe stage than the
-   other states, so this view uses a tighter inter-section rhythm than
-   `.report`'s default gap — the stage still keeps its own 50vh floor. */
-.results {
-  gap: var(--ss-space-4);
-}
-.rs-hero {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: var(--ss-space-4);
-}
-/* Glow carrier: clip-path on .rs-hero-card would clip the card's own outer
-   box-shadow, so the amber emission lives one box up. */
-.rs-hero-glow {
-  flex: 1 1 260px;
-  box-shadow: var(--ss-glow-live);
-}
-.rs-hero-card {
-  position: relative;
-  overflow: hidden;
-  background: var(--ss-cell-bg);
-  border: var(--ss-hairline-w) solid var(--ss-border-strong);
-  box-shadow: var(--ss-edge-lit);
-  padding: var(--ss-space-2) var(--ss-space-5);
-  clip-path: polygon(
-    0 0,
-    calc(100% - var(--ss-notch)) 0,
-    100% var(--ss-notch),
-    100% 100%,
-    0 100%
-  );
-}
-/* Contained top-anchored wash — the glow radiates from the CARD, not the glyphs. */
-.rs-hero-card::before {
-  content: '';
-  position: absolute;
-  inset: 0;
-  background: var(--ss-wash-top);
-  pointer-events: none;
-}
-.rs-hero-label {
-  position: relative;
-  margin: 0 0 var(--ss-space-1);
-  font-family: var(--ss-font-mono);
-  font-size: var(--ss-fs-kicker);
-  font-weight: var(--ss-w-semibold);
-  letter-spacing: var(--ss-tracking-kicker);
-  text-transform: uppercase;
-  color: var(--ss-text-label);
-}
-.rs-hero-delta {
-  position: relative;
-  margin: 0;
-  font-family: var(--ss-font-display);
-  font-stretch: var(--ss-stretch-display);
-  /* Near --ss-fs-impact (hero scale): --ss-fs-impact is tuned for full-bleed
-     page headlines and would blow both this card's width (capped at
-     --ss-maxw's two-column shell) and the report's contained-panel height
-     (the over-extension rule — the compare stage still needs its 50vh
-     floor beneath this), so this clamp tops out much lower. */
-  font-size: clamp(2rem, 1.4rem + 1.6vw, 3.25rem);
-  font-weight: var(--ss-w-semibold);
-  font-variant-numeric: tabular-nums;
-  letter-spacing: var(--ss-tracking-impact);
-  line-height: var(--ss-lh-tight);
-  /* Solid fallback for engines without background-clip:text; the gradient
-     paints over it wherever the property is supported. */
-  color: var(--ss-accent-text);
-  background: var(--ss-accent-grad);
-  background-clip: text;
-  -webkit-background-clip: text;
-  -webkit-text-fill-color: transparent;
-}
-.rs-hero-sizes {
-  display: flex;
-  align-items: center;
-  gap: var(--ss-space-4);
-}
-.rs-size {
-  display: flex;
-  flex-direction: column;
-  gap: var(--ss-space-1);
-}
-.rs-label {
-  margin: 0;
-  font-family: var(--ss-font-mono);
-  font-size: var(--ss-fs-kicker);
-  letter-spacing: var(--ss-tracking-kicker);
-  text-transform: uppercase;
-  color: var(--ss-text-label);
-}
-.rs-value {
-  margin: 0;
-  font-family: var(--ss-font-mono);
-  font-size: var(--ss-fs-h3);
-  font-weight: var(--ss-w-semibold);
-  font-variant-numeric: tabular-nums;
-  color: var(--ss-text-body);
-}
-.rs-arrow {
-  align-self: flex-end;
-  margin: 0 0 var(--ss-space-1);
-  color: var(--ss-text-muted);
-  font-family: var(--ss-font-mono);
-}
-
-.rs-breakdown {
-  display: flex;
-  flex-direction: column;
-  gap: var(--ss-space-2);
-  border-top: var(--ss-hairline-w) solid var(--ss-hairline);
-  padding-top: var(--ss-space-2);
-}
-.rs-bar-row {
-  display: flex;
-  flex-direction: column;
-  gap: var(--ss-space-1);
-}
-.rs-bar-label {
-  margin: 0;
-  font-family: var(--ss-font-mono);
-  font-size: var(--ss-fs-kicker);
-  letter-spacing: var(--ss-tracking-kicker);
-  text-transform: uppercase;
-  color: var(--ss-text-muted);
-}
-.rs-bar-track {
-  height: 8px;
-  background: var(--ss-cell-bg);
-  border: var(--ss-hairline-w) solid var(--ss-hairline);
-  border-radius: var(--ss-radius-pill);
-  overflow: hidden;
-}
-.rs-bar-fill {
-  height: 100%;
-  /* Saved is the default story — positive, cold. */
-  background: var(--ss-positive);
-  transition: width 0.3s ease;
-}
-/* A grown category (e.g. lossless normal maps on the balanced preset) tells
-   the truth in --ss-danger — never clamped away, never amber. */
-.rs-bar-fill.is-grew {
-  background: var(--ss-danger);
-}
-.rs-bar-figures {
-  margin: 0;
-  font-family: var(--ss-font-mono);
-  font-size: var(--ss-fs-small);
-  font-variant-numeric: tabular-nums;
-  color: var(--ss-text-muted);
-}
-.rs-saved {
-  color: var(--ss-positive);
-}
-.rs-grew {
-  color: var(--ss-danger);
-}
-@media (prefers-reduced-motion: reduce) {
-  .rs-bar-fill {
-    transition: none;
+  .tx-dialog-body {
+    padding: 16px;
   }
-}
-
-/* Download is THE accent CTA: pill (the CTA radius tier, unlike the
-   notch-cornered .btn-accent elsewhere), lift 2px + live glow on hover. */
-.rs-cta {
-  clip-path: none;
-  border-radius: var(--ss-radius-pill);
-  transition:
-    filter 0.15s ease,
-    translate 0.15s ease,
-    box-shadow 0.15s ease;
-}
-.rs-cta:hover {
-  translate: 0 -2px;
-  box-shadow: var(--ss-glow-live);
-}
-.rs-cta:focus-visible {
-  outline: 2px solid var(--ss-focus-ring);
-  outline-offset: 2px;
-}
-@media (prefers-reduced-motion: reduce) {
-  .rs-cta {
-    transition: none;
+  .tx-plan-cell {
+    white-space: normal;
   }
-}
-
-.rp-reset {
-  align-self: flex-start;
-  background: none;
-  border: var(--ss-hairline-w) solid var(--ss-border-strong);
-  font-family: var(--ss-font-mono);
-  font-size: var(--ss-fs-small);
-  color: var(--ss-text-muted);
-  padding: var(--ss-space-2) var(--ss-space-4);
-  cursor: pointer;
-  transition: border-color 0.15s ease, color 0.15s ease;
-}
-.rp-reset:hover {
-  border-color: var(--ss-accent-line);
-  color: var(--ss-text-body);
-}
-
-@keyframes island-rise {
-  from {
-    opacity: 0;
-    translate: 0 12px;
+  .tx-overrides {
+    flex-wrap: wrap;
+    gap: 0.5em 0.4em;
   }
-  to {
-    opacity: 1;
-    translate: 0 0;
+  .tx-maxsize {
+    flex: 1 0 auto;
   }
-}
-
-@media (max-width: 900px) {
-  .report {
-    min-height: 320px;
+  .tx-maxsize select {
+    width: 100%;
+  }
+  .tx-table thead {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+  .tx-table,
+  .tx-table tbody {
+    display: block;
+  }
+  .tx-table tbody tr {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    gap: 0.5em 1em;
+    padding: 0.7em;
+    border-bottom: var(--ss-hairline-w) solid var(--ss-hairline);
+  }
+  .tx-table tbody tr:last-child {
+    border-bottom: 0;
+  }
+  .tx-table tbody td {
+    display: block;
+    padding: 0;
+    border-bottom: 0;
+  }
+  .tx-table .tx-col-texture {
+    grid-area: 1 / 1;
+  }
+  .tx-table .tx-col-weight {
+    grid-area: 1 / 2;
+  }
+  .tx-table .tx-col-plan {
+    grid-area: 2 / 1;
+  }
+  .tx-table .tx-col-dims {
+    grid-area: 2 / 2;
+  }
+  .tx-table .tx-col-overrides {
+    grid-column: 1 / -1;
   }
 }

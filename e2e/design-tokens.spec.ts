@@ -1,8 +1,9 @@
 import { test, expect } from '@playwright/test';
 
 // The brand kit is wired into the shell — `--ss-*` tokens apply and the
-// font families resolve (Mona Sans via Google Fonts, wide for display; Azeret
-// Mono self-hosted from the kit).
+// font families resolve (Mona Sans via Google Fonts, Azeret Mono self-hosted
+// from the kit). The wide display face is proven by the headline scenario,
+// which checks the loaded face's stretch range.
 
 test('--ss-* tokens apply to the shell', async ({ page }) => {
   await page.goto('/');
@@ -27,17 +28,15 @@ test('the font families load', async ({ page }) => {
   const loaded = await page.evaluate(async () => {
     // load() forces the fetch (check() alone only reports already-loaded faces).
     await Promise.all([
-      document.fonts.load('600 expanded 1rem "Mona Sans"'),
       document.fonts.load('400 1rem "Mona Sans"'),
       document.fonts.load('400 1rem "Azeret Mono"'),
     ]);
     return {
-      monaWide: document.fonts.check('600 expanded 1rem "Mona Sans"'),
       mona: document.fonts.check('400 1rem "Mona Sans"'),
       azeret: document.fonts.check('400 1rem "Azeret Mono"'),
     };
   });
-  expect(loaded).toEqual({ monaWide: true, mona: true, azeret: true });
+  expect(loaded).toEqual({ mona: true, azeret: true });
 });
 
 test('Scenario: headline uses the wide face', async ({ page }) => {

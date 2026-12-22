@@ -35,8 +35,9 @@ src/optimizer/    framework-agnostic core (pure TS over gltf-transform Documents
   defaults.ts       per-role WebP plans, presets, DRACO options, planForTexture()
   textures.ts       decode → Lanczos3 downscale → WebP encode (jSquash)
   optimize.ts       pipeline: textures → weld/dedup/prune (conservative) → gated DRACO
-src/worker/       Comlink worker exposing analyze/optimize; owns WebIO + wasm init
-src/island/       Preact island (state machine, dropzone, report, run, results, compare)
+src/worker/       Comlink worker exposing analyze/optimize/thumbnails; owns WebIO + wasm init
+src/island/       Preact island: cover with the particle mark, drop → automatic Balanced
+                  run, result (numbers, presets, before/after stage, texture band and dialog)
 src/pages/        the single Astro page; layout in src/layouts/
 slipstream-brand-kit/  design tokens + fonts + logos (source of truth for all styling)
 test/             vitest: unit tests + in-memory NodeIO fixtures (no committed binaries)
