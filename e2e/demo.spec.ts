@@ -24,7 +24,7 @@ test('click-to-try → optimize → compare, end to end on the demo model — Sc
   page.on('pageerror', (error) => pageErrors.push(String(error)));
   // Same rule as the load-path privacy test: same-origin static GETs and the licensed
   // font CDNs only; nothing may carry a body.
-  const FONT_HOSTS = /(^|\.)(fontshare\.com|fonts\.googleapis\.com|fonts\.gstatic\.com)$/;
+  const FONT_HOSTS = /(^|\.)(fonts\.googleapis\.com|fonts\.gstatic\.com)$/;
   const offenders: string[] = [];
   page.on('request', (request) => {
     const url = new URL(request.url());

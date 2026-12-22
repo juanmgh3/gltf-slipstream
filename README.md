@@ -79,5 +79,5 @@ npm run build
 ## License
 
 Code is [MIT](LICENSE). The demo model is CC0 (NASA/JPL-Caltech). Fonts: Azeret Mono
-(OFL) is self-hosted; Clash Display (ITF FFL) and Mona Sans load from their own CDNs
-and are not redistributed in this repo.
+(OFL) is self-hosted; Mona Sans loads from Google Fonts and is not redistributed in this
+repo.

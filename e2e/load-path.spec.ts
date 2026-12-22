@@ -70,7 +70,7 @@ test('junk is rejected with a clear error and the app stays alive', async ({ pag
 });
 
 test('privacy: loading a model sends no payload anywhere', async ({ page }) => {
-  const FONT_HOSTS = /(^|\.)(fontshare\.com|fonts\.googleapis\.com|fonts\.gstatic\.com)$/;
+  const FONT_HOSTS = /(^|\.)(fonts\.googleapis\.com|fonts\.gstatic\.com)$/;
   const offenders: string[] = [];
   page.on('request', (request) => {
     const url = new URL(request.url());

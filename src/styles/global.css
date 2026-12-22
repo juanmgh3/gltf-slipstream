@@ -2,11 +2,10 @@
    Slipstream · global stylesheet
    Tokens are imported straight from slipstream-brand-kit/ — the
    design source of truth — so the app can never drift from it.
-   Remote font CSS (Clash Display via Fontshare, Mona Sans via
-   Google Fonts) is linked from Base.astro's <head>: same load
-   paths as the kit's tokens/fonts.css, without nesting remote
-   @imports inside the Vite bundle. Clash Display is ITF FFL and
-   must never be self-hosted or bundled in this repo.
+   Remote font CSS (Mona Sans via Google Fonts) is linked from
+   Base.astro's <head>: same load path as the kit's
+   tokens/fonts.css, without nesting a remote @import inside the
+   Vite bundle.
    ============================================================ */
 
 @import "../../slipstream-brand-kit/tokens/colors.css";

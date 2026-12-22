@@ -1,6 +1,6 @@
 /* ============================================================
    Slipstream · Typography tokens  (inherited scale, re-prefixed)
-   Display  → Clash Display 600/700  (impact headlines + all telemetry figures)
+   Display  → Mona Sans at 125% width  (impact headlines + all telemetry figures)
    Body/UI  → Mona Sans  (titles, body, nav, labels, kickers)
    Mono     → Azeret Mono  (code, paths, hashes, raw values & small print)
 
@@ -12,7 +12,8 @@
 
 :root {
   /* ---- Families ---- */
-  --ss-font-display: "Clash Display", "Mona Sans", system-ui, sans-serif;
+  --ss-font-display: "Mona Sans", system-ui, sans-serif;
+  --ss-stretch-display: 125%; /* @kind other */ /* pairs with --ss-font-display */
   --ss-font-sans:    "Mona Sans", system-ui, -apple-system, "Segoe UI", sans-serif;
   --ss-font-mono:    "Azeret Mono", ui-monospace, "SFMono-Regular", "SF Mono", Menlo, Consolas, monospace;
 
@@ -23,7 +24,7 @@
   --ss-w-bold:     700; /* @kind other */
 
   /* ---- Fluid scale (clamp: min @1024 → max @2560) ---- */
-  --ss-fs-impact: clamp(4rem, 1.6rem + 6.0vw, 11.2rem);     /* @kind other */ /* Clash Display 600/700 */
+  --ss-fs-impact: clamp(4rem, 1.6rem + 6.0vw, 11.2rem);     /* @kind other */ /* Mona Sans 125% 600/700 */
   --ss-fs-h1:     clamp(2.25rem, 1.6rem + 1.6vw, 4.16rem);  /* @kind other */ /* Mona Sans 700 */
   --ss-fs-h2:     clamp(1.6rem, 1.25rem + 0.9vw, 2.69rem);  /* @kind other */ /* Mona Sans 600 */
   --ss-fs-h3:     clamp(1.25rem, 1.05rem + 0.5vw, 1.85rem); /* @kind other */ /* Mona Sans 600 */

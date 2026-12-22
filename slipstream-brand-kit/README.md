@@ -16,10 +16,9 @@ assets/
 ```
 
 ## Fonts
-- **Clash Display** (display) — ITF FFL, closed-source, NOT redistributable.
-  Loaded ONLY via the Fontshare CDN (the `@import` in `tokens/fonts.css`).
-  There is deliberately no woff2 for it in the kit.
-- **Mona Sans** (body/UI) — loaded via Google Fonts (`@import` in `tokens/fonts.css`).
+- **Mona Sans** (display + body/UI) — loaded via Google Fonts (`@import` in
+  `tokens/fonts.css`) with its width axis; display is Mona Sans at 125 % width
+  (`--ss-font-display` + `--ss-stretch-display`).
 - **Azeret Mono** (mono) — OFL, self-hosted in `assets/fonts/`.
 
 ## Usage

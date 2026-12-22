@@ -92,6 +92,7 @@
 
 .dz-title {
   font-family: var(--ss-font-display);
+  font-stretch: var(--ss-stretch-display);
   font-size: var(--ss-fs-h2);
   font-weight: var(--ss-w-semibold);
   letter-spacing: var(--ss-tracking-tight);
@@ -252,6 +253,7 @@
 
 .rp-name {
   font-family: var(--ss-font-display);
+  font-stretch: var(--ss-stretch-display);
   font-size: var(--ss-fs-h3);
   font-weight: var(--ss-w-semibold);
   letter-spacing: var(--ss-tracking-tight);
@@ -264,7 +266,7 @@
 }
 
 /* ---- Instrument row ("the garage"): identity figures as raw telemetry —
-   large Clash Display numerals on a lit surface card, counting up once on
+   large wide Mona Sans numerals on a lit surface card, counting up once on
    state entry (see Optimizer.tsx's useCountUp). ---- */
 .rp-instruments {
   display: grid;
@@ -284,6 +286,7 @@
 .rp-instrument-fig {
   margin: 0;
   font-family: var(--ss-font-display);
+  font-stretch: var(--ss-stretch-display);
   font-size: var(--ss-fs-h2);
   font-weight: var(--ss-w-semibold);
   font-variant-numeric: tabular-nums;
@@ -751,6 +754,7 @@
   position: relative;
   margin: 0;
   font-family: var(--ss-font-display);
+  font-stretch: var(--ss-stretch-display);
   /* Near --ss-fs-impact (hero scale): --ss-fs-impact is tuned for full-bleed
      page headlines and would blow both this card's width (capped at
      --ss-maxw's two-column shell) and the report's contained-panel height

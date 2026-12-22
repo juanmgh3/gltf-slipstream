@@ -55,8 +55,8 @@ e2e/              Playwright: full flows in a real browser, network privacy asse
    from `slipstream-brand-kit/` — `test/design/no-raw-colors.test.ts` fails on literals.
    Amber (`--ss-accent`) marks live/active things only, never large fills; fills pair
    with `--ss-accent-ink`.
-4. **Licensed fonts.** Clash Display (ITF FFL) is not redistributable: Fontshare CDN
-   only, never bundle a woff2. Azeret Mono (OFL) is the only self-hosted font.
+4. **Fonts.** Mona Sans loads from Google Fonts (display = Mona Sans at 125 % width);
+   Azeret Mono (OFL) is the only self-hosted font.
 5. **Demo assets** must be CC0 or CC-BY with attribution recorded in
    `public/demo/ATTRIBUTION.md`.
 
