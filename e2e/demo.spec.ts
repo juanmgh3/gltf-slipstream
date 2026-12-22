@@ -9,7 +9,17 @@ import { captureArtifact } from './artifacts';
 // 213k verts + 24 textures: the run takes real time, unlike the synthetic fixtures.
 const RUN_TIMEOUT = 120_000;
 
-test('click-to-try → optimize → compare, end to end on the demo model', async ({ page }) => {
+// Embedded image byte lengths by name, read straight from the GLB JSON chunk.
+function imageSizes(glb: Uint8Array): Map<string, number> {
+  const view = new DataView(glb.buffer, glb.byteOffset, glb.byteLength);
+  const json = JSON.parse(new TextDecoder().decode(glb.subarray(20, 20 + view.getUint32(12, true)))) as {
+    images: Array<{ name: string; bufferView: number }>;
+    bufferViews: Array<{ byteLength: number }>;
+  };
+  return new Map(json.images.map((image) => [image.name, json.bufferViews[image.bufferView].byteLength]));
+}
+
+test('click-to-try → optimize → compare, end to end on the demo model — Scenario: demo saves more on Balanced', async ({ page }) => {
   const pageErrors: string[] = [];
   page.on('pageerror', (error) => pageErrors.push(String(error)));
   // Same rule as the load-path privacy test: same-origin static GETs and the licensed
@@ -45,7 +55,18 @@ test('click-to-try → optimize → compare, end to end on the demo model', asyn
   await page.getByRole('link', { name: /download/i }).click();
   const output = new Uint8Array(readFileSync(await (await downloadPromise).path()));
   captureArtifact('perseverance-optimized.glb', output);
-  expect(output.byteLength).toBeLessThan(readFileSync('public/demo/perseverance.glb').byteLength);
+  const input = new Uint8Array(readFileSync('public/demo/perseverance.glb'));
+  expect(output.byteLength).toBeLessThan(input.byteLength);
+
+  // Balanced keeps any original its WebP would not beat: no texture grows, and the
+  // whole file saves at least 70 %. dedup may merge identical images, so the
+  // output is checked against the input by name rather than as an equal set.
+  const before = imageSizes(input);
+  const after = imageSizes(output);
+  expect(after.size).toBeGreaterThan(0);
+  const grown = [...after].filter(([name, size]) => !before.has(name) || size > (before.get(name) ?? 0));
+  expect(grown).toEqual([]);
+  expect(1 - output.byteLength / input.byteLength).toBeGreaterThanOrEqual(0.7);
 
   // Both compare viewers present the model — re-rendering IS the decode check.
   await expect(page.locator('model-viewer')).toHaveCount(2);

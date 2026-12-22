@@ -3,7 +3,8 @@ import { NodeIO, type Document } from '@gltf-transform/core';
 import { ALL_EXTENSIONS } from '@gltf-transform/extensions';
 import { optimizeDocument, shouldCompressGeometry } from '../../src/optimizer/optimize';
 import type { OptimizeSettings, Progress } from '../../src/optimizer/types';
-import { plainGlb, skinnedGlb, morphGlb, animOnlyGlb } from '../fixtures/generate';
+import { encode } from '@jsquash/webp';
+import { plainGlb, skinnedGlb, morphGlb, animOnlyGlb, solidPNG } from '../fixtures/generate';
 import { initJsquashForNode } from '../helpers/jsquash-node';
 
 // Pipeline contract at the document-graph level (the byte-level proof is E2E):
@@ -17,6 +18,19 @@ const DEFAULTS: OptimizeSettings = { preset: 'balanced', overrides: {} };
 
 const load = async (glb: Uint8Array): Promise<Document> => io.readBinary(glb);
 const usedExtensions = (doc: Document) => doc.getRoot().listExtensionsUsed().map((e) => e.extensionName);
+
+// 64×64 noise saved as WebP at quality 5: re-encoding it at any preset grows it.
+async function lowQualityWebP(): Promise<Uint8Array> {
+  const size = 64;
+  const data = new Uint8ClampedArray(size * size * 4);
+  let seed = 1;
+  for (let i = 0; i < data.length; i++) {
+    seed = (seed * 1103515245 + 12345) >>> 0;
+    data[i] = i % 4 === 3 ? 255 : seed >>> 24;
+  }
+  const image = { data, width: size, height: size, colorSpace: 'srgb' } as ImageData;
+  return new Uint8Array(await encode(image, { quality: 5 }));
+}
 
 describe('shouldCompressGeometry (pure gate)', () => {
   const features = (hasSkinning: boolean, hasMorphTargets: boolean) => ({
@@ -106,6 +120,58 @@ describe('optimizeDocument', () => {
     for (let i = 1; i < textureEvents.length; i++) {
       expect(textureEvents[i].done).toBeGreaterThanOrEqual(textureEvents[i - 1].done);
     }
+  });
+
+  it('Scenario: heavier WebP is discarded', async () => {
+    const doc = await load(await plainGlb());
+    const source = await lowQualityWebP();
+    doc.getRoot().listTextures()[0].setImage(source).setMimeType('image/webp');
+    const outcome = await optimizeDocument(doc, DEFAULTS);
+    const texture = doc.getRoot().listTextures()[0];
+    expect(texture.getMimeType()).toBe('image/webp');
+    expect(texture.getImage()).toEqual(source);
+    expect(outcome.perTexture[0]).toEqual({ id: '0', before: source.byteLength, after: source.byteLength, action: 'kept' });
+  });
+
+  it('Scenario: heavier WebP is discarded — a PNG keeps its mime type too', async () => {
+    const doc = await load(await plainGlb());
+    const png = solidPNG(4096, 200, 80, 80, 1); // deflates to ~95 B, lossy WebP needs ~200 B
+    doc.getRoot().listTextures()[0].setImage(png).setMimeType('image/png');
+    const outcome = await optimizeDocument(doc, DEFAULTS);
+    const texture = doc.getRoot().listTextures()[0];
+    expect(texture.getMimeType()).toBe('image/png');
+    expect(texture.getImage()).toEqual(png);
+    expect(outcome.perTexture[0].action).toBe('kept');
+    expect(outcome.perTexture.slice(1).every((t) => t.action === 'webp')).toBe(true);
+  });
+
+  it('Scenario: heavier WebP is discarded — an equal-size re-encode counts as not smaller', async () => {
+    const doc = await load(await plainGlb());
+    const normal = doc.getRoot().listTextures()[1];
+    const first = await optimizeDocument(doc, DEFAULTS);
+    expect(first.perTexture[1].action).toBe('webp');
+    const lossless = normal.getImage()?.slice();
+    const second = await optimizeDocument(doc, DEFAULTS); // same lossless plan, same bytes
+    expect(second.perTexture[1]).toEqual({ id: '1', before: lossless?.byteLength, after: lossless?.byteLength, action: 'kept' });
+    expect(normal.getImage()).toEqual(lossless);
+  });
+
+  it('Scenario: explicit quality is honoured', async () => {
+    const doc = await load(await plainGlb());
+    const source = await lowQualityWebP();
+    doc.getRoot().listTextures()[0].setImage(source).setMimeType('image/webp');
+    const outcome = await optimizeDocument(doc, { preset: 'balanced', overrides: { '0': { quality: 85 } } });
+    expect(outcome.perTexture[0].action).toBe('webp');
+    expect(outcome.perTexture[0].after).toBeGreaterThan(source.byteLength);
+  });
+
+  it('Scenario: explicit quality is honoured — a maxResolution override also forces the conversion', async () => {
+    const doc = await load(await plainGlb());
+    const source = await lowQualityWebP();
+    doc.getRoot().listTextures()[0].setImage(source).setMimeType('image/webp');
+    const outcome = await optimizeDocument(doc, { preset: 'balanced', overrides: { '0': { maxResolution: 64 } } });
+    expect(outcome.perTexture[0].action).toBe('webp');
+    expect(outcome.perTexture[0].after).toBeGreaterThan(source.byteLength);
   });
 
   it('reports texture byte totals shrinking (8×8 PNGs → WebP)', async () => {

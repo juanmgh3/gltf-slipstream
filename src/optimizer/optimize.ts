@@ -61,7 +61,8 @@ export async function optimizeDocument(
       try {
         const image = texture.getImage();
         const webp = image ? await reencodeToWebP(image, mimeType, plan) : null;
-        if (webp) {
+        const userSet = override?.quality !== undefined || override?.maxResolution !== undefined;
+        if (webp && (userSet || webp.byteLength < before)) {
           texture.setImage(webp).setMimeType('image/webp');
           converted += 1;
           action = 'webp';
