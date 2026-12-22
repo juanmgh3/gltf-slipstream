@@ -1,7 +1,7 @@
 // The bundled demo runs the full flow. Click-to-try loads
 // public/demo/perseverance.glb (CC0, NASA/JPL-Caltech) through the exact same
-// path as a dropped file, the run produces a smaller GLB, and both compare
-// viewers render it. This is the one E2E against a real heavyweight model.
+// path as a dropped file, the automatic Balanced run produces a smaller GLB,
+// and both compare viewers render it. This is the one E2E against a real heavyweight model.
 import { readFileSync } from 'node:fs';
 import { test, expect } from '@playwright/test';
 import { captureArtifact } from './artifacts';
@@ -19,7 +19,7 @@ function imageSizes(glb: Uint8Array): Map<string, number> {
   return new Map(json.images.map((image) => [image.name, json.bufferViews[image.bufferView].byteLength]));
 }
 
-test('click-to-try → optimize → compare, end to end on the demo model — Scenario: demo saves more on Balanced', async ({ page }) => {
+test('click-to-try → result → compare, end to end on the demo model — Scenario: demo saves more on Balanced', async ({ page }) => {
   const pageErrors: string[] = [];
   page.on('pageerror', (error) => pageErrors.push(String(error)));
   // Same rule as the load-path privacy test: same-origin static GETs and the licensed
@@ -39,20 +39,17 @@ test('click-to-try → optimize → compare, end to end on the demo model — Sc
   await expect(demo).toBeEnabled(); // hydration gate, same as the file input
   await demo.click();
 
-  // Loaded through the drop path: the report carries the demo file's identity.
-  const report = page.getByRole('region', { name: /model report/i });
-  await expect(report).toBeVisible({ timeout: 60_000 });
-  await expect(report).toContainText('perseverance.glb');
-
-  await page.getByRole('button', { name: /optimize/i }).click();
+  // Loaded through the drop path and run with no further click: the result
+  // carries the demo file's identity.
   const results = page.getByRole('region', { name: /results/i });
   await expect(results).toBeVisible({ timeout: RUN_TIMEOUT });
-  await expect(results.getByTestId('rs-savings')).toContainText('%');
+  await expect(results).toContainText('perseverance.glb');
+  await expect(results.getByTestId('rs-sentence')).toContainText('%');
 
   // On a real heavyweight model the output must actually shrink; the artifact
   // feeds the shape-preservation read-back.
   const downloadPromise = page.waitForEvent('download');
-  await page.getByRole('link', { name: /download/i }).click();
+  await results.getByRole('link', { name: /download/i }).click();
   const output = new Uint8Array(readFileSync(await (await downloadPromise).path()));
   captureArtifact('perseverance-optimized.glb', output);
   const input = new Uint8Array(readFileSync('public/demo/perseverance.glb'));

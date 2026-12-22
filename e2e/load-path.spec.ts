@@ -1,11 +1,12 @@
-// The load path. A model reaches `loaded` via BOTH drag-and-drop and
+// The load path. A model reaches its result via BOTH drag-and-drop and
 // the file picker; invalid input is rejected with a clear message without killing the
 // app; and the network carries no model payload (privacy is architectural).
 // Fixtures are generated in-memory by the Node side of Playwright — nothing on disk.
 import { test, expect, type JSHandle, type Locator, type Page } from '@playwright/test';
 import { embeddedGltf, junkBytes, plainGlb } from '../test/fixtures/generate';
 
-const report = (page: Page) => page.getByRole('region', { name: /model report/i });
+// A loaded model runs by itself, so "loaded" is seen as its result screen.
+const report = (page: Page) => page.getByRole('region', { name: /results/i });
 
 async function pickFile(page: Page, name: string, bytes: Uint8Array, mimeType: string) {
   const input = page.getByTestId('file-input');
@@ -45,14 +46,14 @@ const fireDrag = (spot: Locator, type: string, dataTransfer: JSHandle<DataTransf
 test('.glb reaches loaded via the file picker', async ({ page }) => {
   await page.goto('/');
   await pickFile(page, 'plain.glb', await plainGlb(), 'model/gltf-binary');
-  await expect(report(page)).toBeVisible();
+  await expect(report(page)).toBeVisible({ timeout: 30_000 });
   await expect(report(page)).toContainText('plain.glb');
 });
 
 test('.glb reaches loaded via drag-and-drop', async ({ page }) => {
   await page.goto('/');
   await dropFile(page, 'plain.glb', await plainGlb());
-  await expect(report(page)).toBeVisible();
+  await expect(report(page)).toBeVisible({ timeout: 30_000 });
   await expect(report(page)).toContainText('plain.glb');
 });
 
@@ -64,7 +65,7 @@ for (const [where, target] of [
   test(`Scenario: drop anywhere — on ${where}`, async ({ page }) => {
     await page.goto('/');
     await dropFile(page, 'plain.glb', await plainGlb(), target);
-    await expect(report(page)).toBeVisible();
+    await expect(report(page)).toBeVisible({ timeout: 30_000 });
     await expect(report(page)).toContainText('plain.glb');
   });
 }
@@ -93,14 +94,14 @@ test('only a dragged file lights the cover up', async ({ page }) => {
 test('embedded .gltf reaches loaded via the file picker', async ({ page }) => {
   await page.goto('/');
   await pickFile(page, 'embedded.gltf', embeddedGltf(), 'model/gltf+json');
-  await expect(report(page)).toBeVisible();
+  await expect(report(page)).toBeVisible({ timeout: 30_000 });
   await expect(report(page)).toContainText('embedded.gltf');
 });
 
 test('embedded .gltf reaches loaded via drag-and-drop', async ({ page }) => {
   await page.goto('/');
   await dropFile(page, 'embedded.gltf', embeddedGltf());
-  await expect(report(page)).toBeVisible();
+  await expect(report(page)).toBeVisible({ timeout: 30_000 });
   await expect(report(page)).toContainText('embedded.gltf');
 });
 
@@ -111,7 +112,7 @@ test('junk is rejected with a clear error and the app stays alive', async ({ pag
   await expect(report(page)).not.toBeVisible();
   // Still alive: a valid model loads right after the rejection.
   await pickFile(page, 'plain.glb', await plainGlb(), 'model/gltf-binary');
-  await expect(report(page)).toBeVisible();
+  await expect(report(page)).toBeVisible({ timeout: 30_000 });
   await expect(page.getByRole('alert')).not.toBeVisible();
 });
 
@@ -130,6 +131,6 @@ test('privacy: loading a model sends no payload anywhere', async ({ page }) => {
   });
   await page.goto('/');
   await pickFile(page, 'plain.glb', await plainGlb(), 'model/gltf-binary');
-  await expect(report(page)).toBeVisible();
+  await expect(report(page)).toBeVisible({ timeout: 30_000 });
   expect(offenders).toEqual([]);
 });

@@ -1,117 +1,118 @@
-// Done state: the numbers and the artifact. The savings
-// delta leads as the hero figure, sizes and the geometry/texture breakdown
-// tell the truthful story beneath it, and the optimized GLB downloads as a
-// client-side blob — bytes never leave the machine.
+// The result screen: the before/after stage on the right, the numbers on the
+// left — "X in. / Y out.", the sentence, warnings, the dot meter, presets and
+// the download. While a re-run is in flight everything keeps showing the
+// result on screen; the headline, sentence and meter dim and the sentence
+// tells the phase. The optimized GLB downloads as a client-side blob — bytes
+// never leave the machine.
 
-import { useEffect, useMemo } from 'preact/hooks';
-import type { OptimizeResult } from '../optimizer/types';
+import type { ModelReport, QualityPreset } from '../optimizer/types';
 import { CompareViewer } from './CompareViewer';
+import { Controls } from './Controls';
+import { dotMeter, resultSentence } from './dots';
 import { formatBytes } from './format';
-import { useCountUp } from './hooks';
+import type { Run } from './Optimizer';
 
 interface ResultsProps {
-  fileName: string;
   file: File;
-  result: OptimizeResult;
-  onReset: () => void;
+  report: ModelReport;
+  shown: Run;
+  wanted: QualityPreset;
+  busy: boolean;
+  phase: string;
+  runError?: string;
+  onPreset: (preset: QualityPreset) => void;
 }
 
-export function Results({ fileName, file, result, onReset }: ResultsProps) {
-  // Positive = shrank (the common case, shown as "−"); negative = grew (shown
-  // truthfully as "+" — the breakdown below can do this per-category even
-  // when the overall run still saved bytes, e.g. lossless normal maps).
-  const savings = (1 - result.outputByteLength / result.inputByteLength) * 100;
-  const downloadName = `${fileName.replace(/\.(glb|gltf)$/i, '')}.optimized.glb`;
-
-  const url = useMemo(
-    () => URL.createObjectURL(new Blob([result.glb], { type: 'model/gltf-binary' })),
-    [result],
+export function Results({ file, report, shown, wanted, busy, phase, runError, onPreset }: ResultsProps) {
+  const { inputByteLength, outputByteLength } = shown.result;
+  const meter = dotMeter(inputByteLength, outputByteLength);
+  const downloadName = `${report.fileName.replace(/\.(glb|gltf)$/i, '')}.optimized.glb`;
+  const sentence = resultSentence(
+    inputByteLength,
+    outputByteLength,
+    report.meshStats.vertexCount,
+    report.textures.length,
   );
-  useEffect(() => () => URL.revokeObjectURL(url), [url]);
+  const dim = busy ? ' is-busy' : '';
 
-  // Count-up on STATE ENTRY only (see hooks.ts) — `savings` is derived from
-  // `result`, which is fixed for the lifetime of this mounted `done` state.
-  const deltaUp = useCountUp(savings, 800);
-
-  const { breakdown } = result;
   return (
-    <section class="report results" role="region" aria-label="Results" data-testid="results">
-      <header class="rp-head">
-        <p class="rp-status">Optimized</p>
-        <h2 class="rp-name">{fileName}</h2>
-      </header>
-
-      <div class="rs-hero">
-        {/* The glow sits on this wrapper: clip-path clips the clipped element's
-            own outer box-shadow, so the notch and the glow need separate boxes. */}
-        <div class="rs-hero-glow">
-          <div class="rs-hero-card">
-            <p class="rs-hero-label">Savings</p>
-            <p class="rs-hero-delta" data-testid="rs-savings">
-              {savings >= 0 ? '−' : '+'}
-              {Math.abs(deltaUp).toFixed(1)}%
-            </p>
-          </div>
-        </div>
-        <div class="rs-hero-sizes">
-          <div class="rs-size">
-            <p class="rs-label">Original</p>
-            <p class="rs-value" data-testid="rs-input">
-              {formatBytes(result.inputByteLength)}
-            </p>
-          </div>
-          <p class="rs-arrow" aria-hidden="true">
-            →
+    <>
+      <section
+        class="rs-col"
+        role="region"
+        aria-label="Results"
+        aria-busy={busy}
+        data-testid="results"
+        data-preset={shown.settings.preset}
+      >
+        <p class="rs-file">{report.fileName}</p>
+        <h1 class={`cover-h1 rs-h1${dim}`} tabIndex={-1}>
+          {formatBytes(inputByteLength)} in.
+          <br />
+          {formatBytes(outputByteLength)} out.
+        </h1>
+        {/* Sentence and phase share one cell, so swapping them never moves the
+            layout. The status line is what screen readers get: the phase while
+            a run is in flight, then the new sentence. */}
+        <div class="rs-say">
+          <p class={`rs-sentence${dim}`} data-testid="rs-sentence" aria-hidden="true">
+            {sentence}
           </p>
-          <div class="rs-size">
-            <p class="rs-label">Optimized</p>
-            <p class="rs-value" data-testid="rs-output">
-              {formatBytes(result.outputByteLength)}
-            </p>
-          </div>
+          <p class={`rs-sentence rs-phase${dim}`} role="status">
+            {busy ? phase : sentence}
+          </p>
         </div>
-      </div>
-
-      <div class="rs-breakdown">
-        <BreakdownBar label="Geometry" before={breakdown.geometryBefore} after={breakdown.geometryAfter} />
-        <BreakdownBar label="Textures" before={breakdown.texturesBefore} after={breakdown.texturesAfter} />
-      </div>
-
-      <CompareViewer original={file} optimizedGlb={result.glb} />
-
-      <div class="rp-actions">
-        <a class="btn-accent rs-cta" href={url} download={downloadName}>
-          Download {downloadName}
+        {report.warnings.length > 0 && (
+          <ul class="rs-warnings" aria-label="Warnings">
+            {report.warnings.map((warning) => (
+              <li key={warning}>{warning}</li>
+            ))}
+          </ul>
+        )}
+        <div class={`rs-meter${dim}`}>
+          <Dots
+            total={meter.total}
+            filled={meter.filled}
+            tone="result"
+            label={`${meter.filled} of ${meter.total} dots remain, ${meter.unit} each`}
+          />
+          <p class="rs-meter-note">Each dot is {meter.unit}. Amber is what you download.</p>
+        </div>
+        <Controls preset={wanted} onPreset={onPreset} />
+        {runError && (
+          <p class="rs-error" role="alert">
+            {runError}
+          </p>
+        )}
+        <a class="rs-download" href={shown.url} download={downloadName}>
+          Download {formatBytes(outputByteLength)}
         </a>
-        <button class="rp-reset" type="button" onClick={onReset}>
-          Load another model
-        </button>
-      </div>
-    </section>
+      </section>
+      <CompareViewer original={file} optimizedUrl={shown.url} />
+    </>
   );
 }
 
-// Truthful before→after bar: the fill shows
-// AFTER as a proportion of BEFORE, clamped at 100% so a grown category can't
-// blow the track out — but the figure text never clamps or hides the growth.
-// Saved reads --ss-positive; grown reads --ss-danger and says "+N". No amber
-// here — amber marks live/active things, not a settled result.
-function BreakdownBar({ label, before, after }: { label: string; before: number; after: number }) {
-  const grew = after > before;
-  const pct = before > 0 ? Math.min(100, (after / before) * 100) : 0;
-  const diff = Math.abs(after - before);
+interface DotsProps {
+  total: number;
+  filled: number;
+  // run: progress fills in text colour; result: the download fills in amber.
+  tone: 'run' | 'result';
+  label?: string;
+}
+
+export function Dots({ total, filled, tone, label }: DotsProps) {
   return (
-    <div class="rs-bar-row">
-      <p class="rs-bar-label">{label}</p>
-      <div class="rs-bar-track" aria-hidden="true">
-        <div class={`rs-bar-fill${grew ? ' is-grew' : ''}`} style={{ width: `${pct}%` }} />
-      </div>
-      <p class="rs-bar-figures">
-        {formatBytes(before)} → {formatBytes(after)}
-        <span class={grew ? 'rs-grew' : 'rs-saved'}>
-          {grew ? ` +${formatBytes(diff)}` : ` −${formatBytes(diff)}`}
-        </span>
-      </p>
+    <div
+      class={`dots dots-${tone}`}
+      role={label ? 'img' : undefined}
+      aria-label={label}
+      aria-hidden={label ? undefined : true}
+      data-testid="dots"
+    >
+      {Array.from({ length: total }, (_, i) => (
+        <span key={i} class={i < filled ? 'dot is-on' : 'dot'} />
+      ))}
     </div>
   );
 }

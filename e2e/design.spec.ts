@@ -1,9 +1,9 @@
-// Design-level assertions over the live UI: the compare wipe stage — divider
+// Design-level assertions over the live UI: the compare stage — divider
 // drag moves the shared `--wipe` custom property and the slider's
 // `aria-valuenow` together, a programmatic orbit on the OPTIMIZED master
-// mirrors onto the ORIGINAL overlay within an epsilon (the rAF catch-up loop,
-// not just `camera-change`), both model-viewers reach `.loaded`, and the
-// stage honors its ≥50vh floor.
+// mirrors onto the ORIGINAL viewer within an epsilon (the rAF catch-up loop,
+// not just `camera-change`), the masked-out left half still orbits, both
+// model-viewers reach `.loaded`, and the stage runs the full screen height.
 import { test, expect, type Page } from '@playwright/test';
 import { denseGlb } from '../test/fixtures/generate';
 
@@ -16,8 +16,6 @@ async function optimizeDense(page: Page) {
     mimeType: 'model/gltf-binary',
     buffer: Buffer.from(await denseGlb()),
   });
-  await expect(page.getByRole('region', { name: /model report/i })).toBeVisible();
-  await page.getByRole('button', { name: /optimize/i }).click();
   await expect(page.getByRole('region', { name: /results/i })).toBeVisible({ timeout: 30_000 });
 }
 
@@ -32,8 +30,8 @@ async function waitBothLoaded(page: Page) {
   );
 }
 
-test.describe('compare wipe stage', () => {
-  test('both viewers load and the stage meets the 50vh floor', async ({ page }) => {
+test.describe('compare stage', () => {
+  test('both viewers load and the stage runs from the top of the page to the bottom of the screen', async ({ page }) => {
     await optimizeDense(page);
     await waitBothLoaded(page);
 
@@ -41,7 +39,55 @@ test.describe('compare wipe stage', () => {
     const stageBox = await stage.boundingBox();
     const viewportHeight = page.viewportSize()?.height ?? 0;
     expect(stageBox).not.toBeNull();
-    expect(stageBox!.height).toBeGreaterThanOrEqual(viewportHeight * 0.5 - 1); // -1px rounding slack
+    expect(stageBox!.y).toBeLessThanOrEqual(0.5);
+    expect(stageBox!.height).toBeGreaterThanOrEqual(viewportHeight - 1); // -1px rounding slack
+    // The column of numbers sits beside the stage, never under it.
+    const column = (await page.getByTestId('results').boundingBox())!;
+    expect(column.x + column.width).toBeLessThanOrEqual(stageBox!.x + 0.5);
+  });
+
+  test('both viewers open on the same three-quarter view', async ({ page }) => {
+    await optimizeDense(page);
+    await waitBothLoaded(page);
+    const thetas = () =>
+      page.evaluate(() =>
+        [...document.querySelectorAll('model-viewer')].map((viewer) =>
+          (viewer as unknown as { getCameraOrbit: () => { theta: number } }).getCameraOrbit().theta.toFixed(2),
+        ),
+      );
+    await expect.poll(thetas).toEqual(['0.61', '0.61']); // 35deg
+  });
+
+  test('the viewers split with masks, and the left half still orbits', async ({ page }) => {
+    await optimizeDense(page);
+    await waitBothLoaded(page);
+    const masks = await page.evaluate(() =>
+      ['cv-original', 'cv-optimized'].map((id) => {
+        const style = getComputedStyle(document.querySelector(`[data-testid="${id}"]`)!);
+        return { mask: style.maskImage, clip: style.clipPath };
+      }),
+    );
+    for (const { mask, clip } of masks) {
+      expect(mask).toContain('linear-gradient');
+      expect(clip).toBe('none');
+    }
+
+    const theta = () =>
+      page.evaluate(
+        () =>
+          (document.querySelector('[data-testid="cv-optimized"]') as unknown as {
+            getCameraOrbit: () => { theta: number };
+          }).getCameraOrbit().theta,
+      );
+    const before = await theta();
+    const stage = (await page.getByTestId('compare').boundingBox())!;
+    // A drag a quarter of the way in: left of the divider, over the original.
+    const y = stage.y + stage.height * 0.6;
+    await page.mouse.move(stage.x + stage.width * 0.2, y);
+    await page.mouse.down();
+    await page.mouse.move(stage.x + stage.width * 0.4, y, { steps: 10 });
+    await page.mouse.up();
+    await expect.poll(theta).not.toBeCloseTo(before, 2);
   });
 
   test('dragging the divider moves --wipe and aria-valuenow together', async ({ page }) => {
@@ -81,6 +127,21 @@ test.describe('compare wipe stage', () => {
     await page.keyboard.press('ArrowRight');
     const afterArrow = Number(await handle.getAttribute('aria-valuenow'));
     expect(afterArrow).toBe(draggedValueNow + 2);
+  });
+
+  test('a side label hides when it would leave the stage', async ({ page }) => {
+    await optimizeDense(page);
+    const handle = page.getByTestId('cv-handle');
+    const label = (name: string) => page.getByTestId('compare').getByText(name, { exact: true });
+    await expect(label('Original')).toBeVisible();
+    await expect(label('Optimized')).toBeVisible();
+    await handle.focus();
+    await page.keyboard.press('End');
+    await expect(label('Optimized')).toBeHidden();
+    await expect(label('Original')).toBeVisible();
+    await page.keyboard.press('Home');
+    await expect(label('Original')).toBeHidden();
+    await expect(label('Optimized')).toBeVisible();
   });
 
   test('a programmatic orbit on the OPTIMIZED master mirrors onto the ORIGINAL overlay', async ({ page }) => {
@@ -123,16 +184,16 @@ test.describe('compare wipe stage', () => {
   });
 });
 
-// The texture list is a bounded timing table — 24 rows on the
-// demo model never over-extend the report panel; the scroll region (not the
-// panel, not the page) is what carries the overflow.
+// The texture list is a bounded timing table — 24 rows on the demo model
+// never over-extend it; the scroll region (not the page) is what carries the
+// overflow. The result screen above it fits the first viewport.
 test.describe('texture timing table containment', () => {
   async function loadDemo(page: Page) {
     await page.goto('/');
     const demo = page.getByTestId('demo-button');
     await expect(demo).toBeEnabled();
     await demo.click();
-    await expect(page.getByRole('region', { name: /model report/i })).toBeVisible({ timeout: 60_000 });
+    await expect(page.getByRole('region', { name: /results/i })).toBeVisible({ timeout: 120_000 });
   }
 
   test('the demo model renders all 24 texture rows', async ({ page }) => {
@@ -155,56 +216,69 @@ test.describe('texture timing table containment', () => {
     expect(clientHeight).toBeLessThan(viewportHeight * 0.6);
   });
 
-  test('the report panel fits within the viewport height', async ({ page }) => {
+  test('the result screen fits within the viewport height', async ({ page }) => {
     await loadDemo(page);
-    const report = page.getByRole('region', { name: /model report/i });
-    const box = await report.boundingBox();
+    const screen = await page.getByTestId('cover').boundingBox();
+    const column = await page.getByRole('region', { name: /results/i }).boundingBox();
     const viewportHeight = page.viewportSize()?.height ?? 0;
-    expect(box).not.toBeNull();
-    expect(box!.height).toBeLessThanOrEqual(viewportHeight);
+    expect(screen).not.toBeNull();
+    expect(screen!.height).toBeLessThanOrEqual(viewportHeight + 0.5);
+    expect(column!.y + column!.height).toBeLessThanOrEqual(viewportHeight + 0.5);
   });
 });
 
-// Phases read as sectors during a run — S1 TEXTURES · S2
-// GEOMETRY · S3 WRITE — and the run region still reports done afterward.
+// The first run shows in the cover's text column: the file name, the phase in
+// plain words and a row of dots filling with progress; the result follows.
 // A slower-than-default dense fixture (more segments + a bigger texture)
-// keeps the worker busy long enough that the optimizing state is reliably
+// keeps the worker busy long enough that the running state is reliably
 // observable, not a one-frame flash the assertions could race past.
-test.describe('optimizing sectors', () => {
-  test('the three sector labels are visible during a run, then the run completes', async ({ page }) => {
+test.describe('first run', () => {
+  test('the file, the phase and the progress dots show during the run, then the result', async ({ page }) => {
     await page.goto('/');
     const input = page.getByTestId('file-input');
     await expect(input).toBeEnabled();
+    // Every count of filled dots the first run ever paints.
+    await page.evaluate(() => {
+      const w = window as unknown as { __filled: number[] };
+      w.__filled = [];
+      new MutationObserver(() => {
+        const dots = document.querySelector('.dots-run');
+        if (dots) w.__filled.push(dots.querySelectorAll('.is-on').length);
+      }).observe(document.body, { subtree: true, childList: true, attributes: true, attributeFilter: ['class'] });
+    });
     await input.setInputFiles({
       name: 'dense.glb',
       mimeType: 'model/gltf-binary',
       buffer: Buffer.from(await denseGlb(150, 1024)),
     });
-    await expect(page.getByRole('region', { name: /model report/i })).toBeVisible();
-    await page.getByRole('button', { name: /optimize/i }).click();
-
-    const sectorLabels = page.getByTestId('sector-label');
-    await expect(sectorLabels).toHaveCount(3);
-    await expect(sectorLabels.nth(0)).toContainText(/S1/);
-    await expect(sectorLabels.nth(1)).toContainText(/S2/);
-    await expect(sectorLabels.nth(2)).toContainText(/S3/);
+    const column = page.getByTestId('cover-text');
+    await expect(column).toContainText('dense.glb');
+    await expect(column.getByRole('heading', { level: 1 })).toHaveText('Making it lighter.');
+    await expect(column.getByRole('status')).toHaveText(
+      /^(Re-encoding textures, \d+ of 1|Compressing geometry|Writing the file)$/,
+    );
 
     await expect(page.getByRole('region', { name: /results/i })).toBeVisible({ timeout: 30_000 });
+    const filled = await page.evaluate(() => (window as unknown as { __filled: number[] }).__filled);
+    expect(filled[0]).toBeLessThan(filled.at(-1)!);
+    expect(filled).toEqual([...filled].sort((a, b) => a - b));
   });
 });
 
-// The done state leads with the savings delta as hero, and
-// the download CTA stays reachable by its accessible name.
-test.describe('results hero delta', () => {
-  test('the hero delta renders a signed percentage and the download CTA is present', async ({ page }) => {
+// The result leads with "X in. / Y out." and a sentence with the percentage;
+// the dot meter states its unit, and the download names its size.
+test.describe('result headline', () => {
+  test('the headline, sentence, meter and download read as the mockup', async ({ page }) => {
     await optimizeDense(page);
 
     const results = page.getByRole('region', { name: /results/i });
-    const delta = results.getByTestId('rs-savings');
-    await expect(delta).toBeVisible();
-    await expect(delta).toHaveText(/^[−+]\d+(\.\d+)?%$/);
-
-    await expect(results.getByRole('link', { name: /download/i })).toBeVisible();
+    await expect(results.getByRole('heading', { level: 1 })).toHaveText(/^\d+(\.\d)? (B|KB|MB) in\.\d+(\.\d)? (B|KB|MB) out\.$/);
+    await expect(results.getByTestId('rs-sentence')).toHaveText(
+      /^\d+% (lighter\.|heavier than the original\.) It has [\d,]+ vert(ex|ices) and 1 texture, and it never left your machine\.$/,
+    );
+    await expect(results.getByRole('img')).toHaveAttribute('aria-label', /^\d+ of \d+ dots remain, [\d.]+ (KB|MB) each$/);
+    await expect(results).toContainText(/Each dot is [\d.]+ (KB|MB)\. Amber is what you download\./);
+    await expect(results.getByRole('link', { name: /^Download \d+(\.\d)? (B|KB|MB)$/ })).toBeVisible();
   });
 });
 

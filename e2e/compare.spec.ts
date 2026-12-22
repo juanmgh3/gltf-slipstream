@@ -13,8 +13,6 @@ async function optimizeDense(page: Page) {
     mimeType: 'model/gltf-binary',
     buffer: Buffer.from(await denseGlb()),
   });
-  await expect(page.getByRole('region', { name: /model report/i })).toBeVisible();
-  await page.getByRole('button', { name: /optimize/i }).click();
   await expect(page.getByRole('region', { name: /results/i })).toBeVisible({ timeout: 30_000 });
 }
 
@@ -43,7 +41,7 @@ test('before/after viewers render and the optimized GLB re-decodes', async ({ pa
   // Privacy/offline: every DRACO decoder fetch was same-origin, none from a CDN.
   expect([...decoderHosts]).toEqual(['localhost']);
 
-  // Wipe stage side labels — mono ORIGINAL/OPTIMIZED, not "Before"/"After".
+  // Stage side labels — Original/Optimized, not "Before"/"After".
   const stage = page.getByTestId('compare');
   await expect(stage).toContainText(/original/i);
   await expect(stage).toContainText(/optimized/i);

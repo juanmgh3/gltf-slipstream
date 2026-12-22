@@ -1,6 +1,8 @@
-// The optimizer island: a state machine over the load → optimize → done flow.
-// Validation happens at this boundary before any bytes cross to the worker; the
-// worker only ever sees input the validator admitted.
+// The optimizer island: cover → first run → result. A dropped model is
+// analysed and optimized on Balanced straight away; on the result, a preset or
+// override change re-runs while the shown result stays on screen. Validation
+// happens at this boundary before any bytes cross to the worker; the worker
+// only ever sees input the validator admitted.
 
 import * as Comlink from 'comlink';
 import { useEffect, useRef, useState } from 'preact/hooks';
@@ -14,35 +16,89 @@ import type {
   TextureOverride,
 } from '../optimizer/types';
 import { validateModelInput } from '../optimizer/validate';
-import { Controls } from './Controls';
+import { dotMeter } from './dots';
 import { Dropzone } from './Dropzone';
-import { formatBytes, int } from './format';
-import { useCountUp } from './hooks';
-import { Results } from './Results';
+import { Dots, Results } from './Results';
 import { TextureList } from './TextureList';
 import { createOptimizerClient, type OptimizerClient } from './workerClient';
 import './optimizer.css';
 
+interface Model {
+  seq: number;
+  file: File;
+  report: ModelReport;
+}
+
+export interface Run {
+  key: string;
+  settings: OptimizeSettings;
+  result: Omit<OptimizeResult, 'glb'>;
+  url: string; // object URL of the optimized GLB: download link and viewer src, its only copy
+}
+
+// `shown` is the result on screen, `wanted` the settings the user picked; they
+// differ only while a re-run is in flight.
 type OptimizerState =
   | { phase: 'idle'; busy: boolean; error?: string }
-  | { phase: 'loaded'; report: ModelReport; file: File; runError?: string }
-  | { phase: 'optimizing'; report: ModelReport; file: File; progress: Progress | null }
-  | { phase: 'done'; report: ModelReport; file: File; result: OptimizeResult };
+  | { phase: 'running'; model: Model; progress: Progress | null }
+  | {
+      phase: 'result';
+      model: Model;
+      shown: Run;
+      wanted: OptimizeSettings;
+      progress: Progress | null;
+      runError?: string;
+    };
 
 const IDLE: OptimizerState = { phase: 'idle', busy: false };
+const FIRST_RUN: OptimizeSettings = { preset: 'balanced', overrides: {} };
 
 // Bundled demo (CC0, NASA/JPL-Caltech — see public/demo/ATTRIBUTION.md). Click-to-try
 // fetches it and pushes it through the exact same path as a dropped file.
 const DEMO_URL = '/demo/perseverance.glb';
 const DEMO_FILE_NAME = 'perseverance.glb';
 
+// Cache key: the preset plus every override, in a fixed order.
+function settingsKey({ preset, overrides }: OptimizeSettings): string {
+  const ids = Object.keys(overrides).sort();
+  return JSON.stringify([
+    preset,
+    ids.map((id) => [id, overrides[id].exclude ?? null, overrides[id].quality ?? null, overrides[id].maxResolution ?? null]),
+  ]);
+}
+
+function phaseSentence(progress: Progress | null, textureCount: number): string {
+  if (!progress) return textureCount > 0 ? `Re-encoding textures, 0 of ${textureCount}` : 'Compressing geometry';
+  if (progress.phase === 'textures') return `Re-encoding textures, ${progress.done} of ${progress.total}`;
+  return progress.phase === 'geometry' ? 'Compressing geometry' : 'Writing the file';
+}
+
+// Share of the run each phase stands for on the progress dots.
+const PHASE_SPAN: Record<Progress['phase'], [number, number]> = {
+  textures: [0, 0.7],
+  geometry: [0.7, 0.9],
+  writing: [0.9, 1],
+};
+
+function runFraction(progress: Progress | null): number {
+  if (!progress) return 0;
+  const [from, to] = PHASE_SPAN[progress.phase];
+  return from + (to - from) * (progress.total > 0 ? progress.done / progress.total : 1);
+}
+
 export function Optimizer() {
   const [state, setState] = useState<OptimizerState>(IDLE);
   // Lazy: `Worker` only exists in the browser, and client:load SSRs this
-  // component too. First file → first (and only) worker.
+  // component too. A cancelled run kills its worker; the next call makes a new one.
   const clientRef = useRef<OptimizerClient>();
   const getClient = () => (clientRef.current ??= createOptimizerClient());
-  const loadSeq = useRef(0);
+  // Every run takes the current id; an answer carrying an older id is dropped.
+  const runSeq = useRef(0);
+  const inFlight = useRef(false);
+  const cache = useRef(new Map<string, Run>());
+  const modelSeq = useRef(0);
+  // Overrides edited in the texture table, applied with "Apply".
+  const [draft, setDraft] = useState<OptimizeSettings['overrides']>({});
   const [over, setOver] = useState(false);
   // The window listeners are bound once; they read the latest state and
   // handler through these refs.
@@ -72,6 +128,7 @@ export function Optimizer() {
       depth = Math.max(0, depth - 1);
       if (depth === 0) setOver(false);
     };
+    // Only reading a file ignores a drop; a drop during a run cancels it.
     const drop = (e: DragEvent) => {
       if (!hasFile(e)) return;
       e.preventDefault();
@@ -79,8 +136,8 @@ export function Optimizer() {
       setOver(false);
       const file = e.dataTransfer?.files[0];
       const current = stateRef.current;
-      const busy = (current.phase === 'idle' && current.busy) || current.phase === 'optimizing';
-      if (file && !busy) void fileRef.current(file);
+      const reading = current.phase === 'idle' && current.busy;
+      if (file && !reading) void fileRef.current(file);
     };
     window.addEventListener('dragenter', enter);
     window.addEventListener('dragover', hover);
@@ -94,7 +151,36 @@ export function Optimizer() {
     };
   }, []);
 
+  // Changing screens removes the control the user was on. Put focus on the new
+  // headline, so keyboards and screen readers continue from there.
+  const coverRef = useRef<HTMLDivElement>(null);
+  const seenPhase = useRef(state.phase);
+  useEffect(() => {
+    if (seenPhase.current === state.phase) return;
+    seenPhase.current = state.phase;
+    if (document.activeElement === document.body) {
+      coverRef.current?.querySelector('h1')?.focus({ preventScroll: true });
+    }
+  }, [state.phase]);
+
+  function cancelRun() {
+    runSeq.current += 1;
+    if (inFlight.current) {
+      clientRef.current?.terminate();
+      clientRef.current = undefined;
+      inFlight.current = false;
+    }
+  }
+
+  // The cache lives as long as the model.
+  function dropModel() {
+    cancelRun();
+    for (const run of cache.current.values()) URL.revokeObjectURL(run.url);
+    cache.current.clear();
+  }
+
   async function handleFile(file: File) {
+    dropModel();
     setState({ phase: 'idle', busy: true });
     try {
       const buffer = await file.arrayBuffer();
@@ -104,10 +190,13 @@ export function Optimizer() {
         return;
       }
       // The buffer is transferred (not copied) to the worker; the File handle stays
-      // here so later phases (optimize run, before-viewer) can re-read the bytes.
-      const report = await getClient().analyze(Comlink.transfer(buffer, [buffer]), file.name);
-      loadSeq.current += 1;
-      setState({ phase: 'loaded', report, file });
+      // here so every run and the original viewer can re-read the bytes.
+      const report = await getClient().api.analyze(Comlink.transfer(buffer, [buffer]), file.name);
+      modelSeq.current += 1;
+      const model = { seq: modelSeq.current, file, report };
+      setDraft({});
+      setState({ phase: 'running', model, progress: null });
+      void startRun(model, FIRST_RUN);
     } catch {
       setState({
         phase: 'idle',
@@ -118,6 +207,7 @@ export function Optimizer() {
   }
 
   async function handleDemo() {
+    dropModel();
     setState({ phase: 'idle', busy: true });
     try {
       const response = await fetch(DEMO_URL);
@@ -129,147 +219,80 @@ export function Optimizer() {
     }
   }
 
-  async function handleOptimize(report: ModelReport, file: File, settings: OptimizeSettings) {
-    setState({ phase: 'optimizing', report, file, progress: null });
+  async function startRun(model: Model, settings: OptimizeSettings) {
+    cancelRun();
+    const id = runSeq.current;
+    const live = () => id === runSeq.current;
+    inFlight.current = true;
     try {
-      // Re-read from the File handle: the analyze buffer was transferred away.
-      const buffer = await file.arrayBuffer();
-      const result = await getClient().optimize(
+      // Re-read from the File handle: every run transfers its buffer away.
+      const buffer = await model.file.arrayBuffer();
+      if (!live()) return;
+      const { glb, ...result } = await getClient().api.optimize(
         Comlink.transfer(buffer, [buffer]),
         settings,
         Comlink.proxy((progress: Progress) => {
-          setState((current) => (current.phase === 'optimizing' ? { ...current, progress } : current));
+          if (!live()) return;
+          setState((current) => (current.phase === 'idle' ? current : { ...current, progress }));
         }),
       );
-      setState({ phase: 'done', report, file, result });
+      if (!live()) return;
+      inFlight.current = false;
+      const run: Run = {
+        key: settingsKey(settings),
+        settings,
+        result,
+        url: URL.createObjectURL(new Blob([glb], { type: 'model/gltf-binary' })),
+      };
+      cache.current.set(run.key, run);
+      setState({ phase: 'result', model, shown: run, wanted: settings, progress: null });
     } catch {
-      setState({
-        phase: 'loaded',
-        report,
-        file,
-        runError: 'Optimization failed — the model loaded, but this run hit an unexpected error.',
-      });
+      if (!live()) return;
+      inFlight.current = false;
+      setState((current) =>
+        current.phase === 'result'
+          ? {
+              ...current,
+              wanted: current.shown.settings,
+              progress: null,
+              runError: 'That run failed, so this is still the previous result. Try other settings.',
+            }
+          : {
+              phase: 'idle',
+              busy: false,
+              error: 'Optimization failed — the model loaded, but the run hit an unexpected error.',
+            },
+      );
     }
   }
 
-  let work = null;
-  if (state.phase === 'loaded') {
-    const { report, file, runError } = state;
-    work = (
-      <LoadedView
-        // Keyed per load: a fresh model must start from fresh settings.
-        key={loadSeq.current}
-        report={report}
-        runError={runError}
-        onOptimize={(settings) => handleOptimize(report, file, settings)}
-        onReset={() => setState(IDLE)}
-      />
-    );
-  } else if (state.phase === 'optimizing') {
-    work = <OptimizingView progress={state.progress} />;
-  } else if (state.phase === 'done') {
-    work = (
-      <Results
-        fileName={state.report.fileName}
-        file={state.file}
-        result={state.result}
-        onReset={() => setState(IDLE)}
-      />
-    );
+  // A finished setting answers from the cache; a new one re-runs and cancels
+  // whatever was in flight.
+  function choose(settings: OptimizeSettings) {
+    if (state.phase !== 'result') return;
+    const key = settingsKey(settings);
+    if (key === settingsKey(state.wanted)) return;
+    const cached = cache.current.get(key);
+    if (cached) cancelRun();
+    else void startRun(state.model, settings);
+    setState({
+      ...state,
+      shown: cached ?? state.shown,
+      wanted: settings,
+      progress: null,
+      runError: undefined,
+    });
   }
 
-  return (
-    <div class="cover" data-testid="cover">
-      <header class="cover-head">
-        <img class="cover-lettering" src={lettering} alt="Slipstream" width="160" height="40" />
-        <a class="cover-gh" href="https://github.com/juanmgh3/gltf-slipstream" target="_blank" rel="noopener">
-          Source on GitHub
-        </a>
-      </header>
-      {state.phase === 'idle' ? (
-        <Dropzone onFile={handleFile} onDemo={handleDemo} busy={state.busy} over={over} error={state.error} />
-      ) : (
-        <div class="cover-work">{work}</div>
-      )}
-    </div>
-  );
-}
-
-const PHASE_LABEL: Record<Progress['phase'], string> = {
-  textures: 'Re-encoding textures',
-  geometry: 'Compressing geometry',
-  writing: 'Writing GLB',
-};
-
-// The three sectors (spec: "phases read as sectors"). Order fixes the
-// completed/live/pending derivation below — a phase never appears out of order.
-const SECTORS: Array<{ phase: Progress['phase']; label: string }> = [
-  { phase: 'textures', label: 'S1 TEXTURES' },
-  { phase: 'geometry', label: 'S2 GEOMETRY' },
-  { phase: 'writing', label: 'S3 WRITE' },
-];
-const SECTOR_ORDER = SECTORS.map((sector) => sector.phase);
-
-function OptimizingView({ progress }: { progress: Progress | null }) {
-  const currentIndex = progress ? SECTOR_ORDER.indexOf(progress.phase) : -1;
-  const ticker = progress
-    ? `${PHASE_LABEL[progress.phase]}${progress.label ? ` — ${progress.label}` : ''} (${progress.done}/${progress.total})`
-    : 'Starting worker';
-
-  return (
-    <section class="report optimizing" role="status" aria-label="Optimizing">
-      <p class="rp-status">Optimizing</p>
-      <div class="op-sectors">
-        {SECTORS.map((sector, i) => {
-          const isDone =
-            i < currentIndex ||
-            (i === currentIndex && progress !== null && progress.total > 0 && progress.done === progress.total);
-          const isLive = i === currentIndex && !isDone;
-          const fraction =
-            i < currentIndex ? 1 : i > currentIndex ? 0 : progress && progress.total > 0 ? progress.done / progress.total : 0;
-          return (
-            <div
-              key={sector.phase}
-              class={`op-sector${isLive ? ' is-live' : ''}${isDone ? ' is-done' : ''}`}
-            >
-              <p class="op-sector-label" data-testid="sector-label">
-                {sector.label}
-              </p>
-              <div class="op-sector-track" aria-hidden="true">
-                <div class="op-sector-fill" style={{ width: `${Math.round(fraction * 100)}%` }} />
-              </div>
-            </div>
-          );
-        })}
-      </div>
-      <p class="op-ticker">{ticker}</p>
-    </section>
-  );
-}
-
-interface LoadedViewProps {
-  report: ModelReport;
-  runError?: string;
-  onOptimize: (settings: OptimizeSettings) => void;
-  onReset: () => void;
-}
-
-function LoadedView({ report, runError, onOptimize, onReset }: LoadedViewProps) {
-  const { meshStats, textures, features, warnings } = report;
-  const [preset, setPreset] = useState<QualityPreset>('balanced');
-  const [overrides, setOverrides] = useState<OptimizeSettings['overrides']>({});
-
-  // The instrument row: four figures count up once, on entry into this
-  // state — see useCountUp's mount-keyed effect above.
-  const vertsUp = useCountUp(meshStats.vertexCount);
-  const primsUp = useCountUp(meshStats.primitiveCount);
-  const texturesUp = useCountUp(textures.length);
-  const sizeUp = useCountUp(report.byteLength);
+  function reset() {
+    dropModel();
+    setState(IDLE);
+  }
 
   // Merge a patch into one texture's override; drop cleared fields and empty
   // overrides so the composed settings only carry real user decisions.
   function patchOverride(id: string, patch: Partial<TextureOverride>) {
-    setOverrides((previous) => {
+    setDraft((previous) => {
       const merged: TextureOverride = { ...previous[id], ...patch };
       for (const key of Object.keys(merged) as (keyof TextureOverride)[]) {
         if (merged[key] === undefined) delete merged[key];
@@ -280,68 +303,85 @@ function LoadedView({ report, runError, onOptimize, onReset }: LoadedViewProps) 
       return next;
     });
   }
-  return (
-    <section class="report" role="region" aria-label="Model report" data-testid="model-report">
-      <header class="rp-head">
-        <p class="rp-status">Loaded</p>
-        <h2 class="rp-name">{report.fileName}</h2>
-        <p class="rp-meta">
-          {meshStats.hasDraco ? 'Geometry already DRACO-compressed' : 'Geometry uncompressed source'}
-          {features.hasAnimation || features.hasSkinning || features.hasMorphTargets
-            ? ` · Detected: ${[
-                features.hasAnimation && 'animation',
-                features.hasSkinning && 'skinning',
-                features.hasMorphTargets && 'morph targets',
-              ]
-                .filter(Boolean)
-                .join(' · ')}`
-            : ''}
-        </p>
-      </header>
 
-      <div class="rp-instruments">
-        <Instrument label="vertices" value={int.format(Math.round(vertsUp))} />
-        <Instrument label="primitives" value={int.format(Math.round(primsUp))} />
-        <Instrument label="textures" value={int.format(Math.round(texturesUp))} />
-        <Instrument label="on disk" value={formatBytes(Math.round(sizeUp))} />
-      </div>
-
-      {warnings.length > 0 && (
-        <div class="rp-warnings" role="list" aria-label="Warnings">
-          {warnings.map((warning) => (
-            <p class="rp-flag" role="listitem" key={warning}>
-              {warning}
+  let screen;
+  if (state.phase === 'result') {
+    const { model, shown, wanted, progress, runError } = state;
+    screen = (
+      <Results
+        key={model.seq}
+        file={model.file}
+        report={model.report}
+        shown={shown}
+        wanted={wanted.preset}
+        busy={settingsKey(wanted) !== shown.key}
+        phase={phaseSentence(progress, model.report.textures.length)}
+        runError={runError}
+        onPreset={(preset: QualityPreset) => choose({ preset, overrides: wanted.overrides })}
+      />
+    );
+  } else {
+    const run = state.phase === 'running' ? state : null;
+    const total = run ? dotMeter(run.model.report.byteLength, run.model.report.byteLength).total : 0;
+    screen = (
+      <Dropzone
+        onFile={handleFile}
+        onDemo={handleDemo}
+        busy={state.phase === 'idle' && state.busy}
+        over={over}
+        error={state.phase === 'idle' ? state.error : undefined}
+      >
+        {run && (
+          <>
+            <p class="rs-file">{run.model.report.fileName}</p>
+            <h1 class="cover-h1" tabIndex={-1}>Making it lighter.</h1>
+            <p class="cover-lede" role="status">
+              {phaseSentence(run.progress, run.model.report.textures.length)}
             </p>
-          ))}
-        </div>
-      )}
+            <Dots total={total} filled={Math.round(runFraction(run.progress) * total)} tone="run" />
+          </>
+        )}
+      </Dropzone>
+    );
+  }
 
-      <Controls preset={preset} onPreset={setPreset} />
-      <TextureList textures={textures} preset={preset} overrides={overrides} onOverride={patchOverride} />
-
-      {runError && (
-        <p class="rp-error" role="alert">
-          {runError}
-        </p>
-      )}
-
-      <div class="rp-actions">
-        <button class="btn-accent" type="button" onClick={() => onOptimize({ preset, overrides })}>
-          Optimize
-        </button>
-        <button class="rp-reset" type="button" onClick={onReset}>
-          Load another model
-        </button>
-      </div>
-    </section>
-  );
-}
-
-function Instrument({ label, value }: { label: string; value: string }) {
   return (
-    <div class="rp-instrument">
-      <p class="rp-instrument-fig">{value}</p>
-      <p class="rp-instrument-label">{label}</p>
-    </div>
+    <>
+      <div ref={coverRef} class={`cover${state.phase === 'result' ? ' is-result' : ''}`} data-testid="cover">
+        <header class="cover-head">
+          <img class="cover-lettering" src={lettering} alt="Slipstream" width="160" height="40" />
+          {state.phase === 'result' ? (
+            <button class="cover-gh" type="button" onClick={reset}>
+              Open another model
+            </button>
+          ) : (
+            <a class="cover-gh" href="https://github.com/juanmgh3/gltf-slipstream" target="_blank" rel="noopener">
+              Source on GitHub
+            </a>
+          )}
+        </header>
+        {screen}
+      </div>
+      {/* Temporary home of the texture table until it moves into a dialog. */}
+      {state.phase === 'result' && (
+        <section class="rs-overrides" aria-label="Texture settings">
+          <TextureList
+            textures={state.model.report.textures}
+            preset={state.wanted.preset}
+            overrides={draft}
+            onOverride={patchOverride}
+          />
+          {state.model.report.textures.length > 0 && (
+            <button
+              type="button"
+              class="rs-apply"
+              onClick={() => choose({ preset: state.wanted.preset, overrides: draft })}
+            >
+              Apply
+            </button>
+          )}
+        </section>
+      )}
+    </>
   );
 }

@@ -11,6 +11,7 @@ import { EXTTextureWebP } from '@gltf-transform/extensions';
 import { dedup, draco, prune, weld } from '@gltf-transform/functions';
 import { createWebIO } from './draco';
 import { DRACO_OPTS, planForTexture } from './defaults';
+import { readModel } from './read';
 import { detectTextureRoles } from './roles';
 import { reencodeToWebP } from './textures';
 import type { ModelReport, OptimizeResult, OptimizeSettings, Progress } from './types';
@@ -94,14 +95,14 @@ export async function optimizeDocument(
   return { perTexture, texturesBefore, texturesAfter, geometryCompressed };
 }
 
-/** Browser entry: WebIO read → document pipeline → write (deferred DRACO encode). */
+/** Browser entry: WebIO read (.glb or embedded .gltf) → document pipeline → write (deferred DRACO encode). */
 export async function optimizeModel(
   glb: ArrayBuffer,
   settings: OptimizeSettings,
   onProgress: (progress: Progress) => void,
 ): Promise<OptimizeResult> {
   const io = await createWebIO();
-  const doc = await io.readBinary(new Uint8Array(glb));
+  const doc = await readModel(io, new Uint8Array(glb));
   const outcome = await optimizeDocument(doc, settings, onProgress);
 
   onProgress({ phase: 'writing', done: 0, total: 1 });

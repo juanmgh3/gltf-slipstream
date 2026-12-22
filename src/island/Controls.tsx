@@ -1,9 +1,14 @@
-// Global quality preset. One radiogroup, three presets; the active option is
-// the live thing and carries the amber (accent fill + ink, per the accent rule).
+// Global quality preset: three pressed-state buttons. The pressed one is the
+// preset the user picked, so a click answers at once even while its run is
+// still in flight.
 
 import type { QualityPreset } from '../optimizer/types';
 
-const PRESETS: QualityPreset[] = ['maximum', 'balanced', 'aggressive'];
+const PRESETS: Array<[QualityPreset, string]> = [
+  ['maximum', 'Maximum'],
+  ['balanced', 'Balanced'],
+  ['aggressive', 'Aggressive'],
+];
 
 interface ControlsProps {
   preset: QualityPreset;
@@ -12,23 +17,18 @@ interface ControlsProps {
 
 export function Controls({ preset, onPreset }: ControlsProps) {
   return (
-    <fieldset class="controls" aria-label="Quality preset">
-      <legend class="ct-legend">Preset</legend>
-      <div class="ct-options">
-        {PRESETS.map((option) => (
-          <label key={option} class={`ct-option${option === preset ? ' is-active' : ''}`}>
-            <input
-              class="ct-input"
-              type="radio"
-              name="preset"
-              value={option}
-              checked={option === preset}
-              onChange={() => onPreset(option)}
-            />
-            {option}
-          </label>
-        ))}
-      </div>
-    </fieldset>
+    <div class="presets" role="group" aria-label="Quality">
+      {PRESETS.map(([value, name]) => (
+        <button
+          key={value}
+          type="button"
+          class="preset"
+          aria-pressed={value === preset}
+          onClick={() => onPreset(value)}
+        >
+          {name}
+        </button>
+      ))}
+    </div>
   );
 }

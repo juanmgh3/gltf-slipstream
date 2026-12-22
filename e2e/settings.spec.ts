@@ -1,5 +1,5 @@
-// Settings → overrides. The texture list shows each texture's effective plan;
-// changing the global preset shifts the shown defaults; the three per-texture
+// Settings → overrides. The texture list under the result shows each
+// texture's effective plan; changing the global preset shifts the shown defaults; the three per-texture
 // overrides (exclude / quality / max-resolution) are reflected in the row's
 // plan. The byte-level half (excluded texture unchanged & not WebP in the
 // output GLB) needs the optimize run and lives in optimize-run.spec.ts.
@@ -11,7 +11,7 @@ async function loadPlain(page: Page) {
   const input = page.getByTestId('file-input');
   await expect(input).toBeEnabled(); // hydration gate — setInputFiles ignores disabled
   await input.setInputFiles({ name: 'plain.glb', mimeType: 'model/gltf-binary', buffer: Buffer.from(await plainGlb()) });
-  await expect(page.getByRole('region', { name: /model report/i })).toBeVisible();
+  await expect(page.getByRole('region', { name: /results/i })).toBeVisible({ timeout: 30_000 });
 }
 
 const row = (page: Page, name: string) => page.locator(`[data-texture-name="${name}"]`);
@@ -32,12 +32,12 @@ test('changing the preset shifts the shown per-texture defaults', async ({ page 
   await expect(row(page, 'base')).toContainText('WebP q85');
   await expect(row(page, 'normal')).toContainText('WebP lossless');
 
-  await page.getByRole('radio', { name: 'aggressive' }).check();
+  await page.getByRole('button', { name: 'Aggressive' }).click();
   await expect(row(page, 'base')).toContainText('WebP q75');
   await expect(row(page, 'base')).toContainText('≤2048px');
   await expect(row(page, 'normal')).toContainText('WebP q90');
 
-  await page.getByRole('radio', { name: 'maximum' }).check();
+  await page.getByRole('button', { name: 'Maximum' }).click();
   await expect(row(page, 'base')).toContainText('WebP q95');
   await expect(row(page, 'normal')).toContainText('WebP lossless');
 });
