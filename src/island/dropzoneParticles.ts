@@ -1,12 +1,15 @@
-// The idle dropzone's mark: the Slipstream icon as a depth-graded particle
+// The cover's mark: the Slipstream icon as a depth-graded particle
 // swarm — emerge-from-depth entrance, cursor repel, click ripples with echoes.
 // Tuned by hand against the real mark and frozen here — treat CFG as a
-// designed artifact, not derived values. All forces/spacings are absolute px so
-// the tuned feel survives any mark size; colors are SAMPLED from the icon SVG
-// itself, so the guard's "kit tokens only" rule holds with no literals here.
+// designed artifact, not derived values. Forces stay absolute px so the tuned
+// feel survives any mark size; only dot spacing, radius and float scale with
+// the ink. Colors are SAMPLED from the icon SVG itself, so the guard's "kit
+// tokens only" rule holds with no literals here.
 
 const CFG = {
-  step: 5,
+  // Dots across the ink's width; `size` and `float` are tuned for a 5 px step.
+  columns: 86,
+  baseStep: 5,
   size: 2.1,
   sizeVar: 0.35,
   depth: 0.8,
@@ -21,19 +24,8 @@ const CFG = {
   damping: 0.72,
   stretch: 0.9,
   emergeMs: 900,
-  // Split composition: copy block left on clean
-  // ground, the mark right at high opacity. On narrow screens the copy
-  // re-centres (optimizer.css), so the mark drops back behind it, faint.
-  // Fractions are of zone width/height for the GLYPH ink (bbox-cropped).
-  markW: 0.42,
-  markH: 0.9,
-  bgAlpha: 0.75,
-  anchorX: 0.74,
-  narrowMarkW: 0.8,
-  narrowBgAlpha: 0.28,
+  alpha: 0.92,
 } as const;
-
-const NARROW = 900; // matches the .dz-inner split breakpoint in optimizer.css
 
 interface Particle {
   hx: number;
@@ -60,19 +52,21 @@ interface Wave {
 }
 
 /**
- * Mounts the swarm. `canvas` covers the whole zone; the mark centres itself
- * at markScale of the shorter side and renders at bgAlpha, a background the
- * copy sits on. Pointer listeners attach to `zone` — the canvas stays
- * pointer-blind. Returns a cleanup that stops the loop and detaches everything.
+ * Mounts the swarm. `canvas` covers the whole zone; the ink is drawn inside
+ * `mark`'s rectangle, so CSS alone decides the mark's size and position.
+ * Pointer listeners attach to `zone` — the canvas stays pointer-blind. The
+ * loop only runs while the canvas is on screen and the tab is visible.
+ * Returns a cleanup that stops the loop and detaches everything.
  */
 export function mountDropzoneParticles(
   zone: HTMLElement,
   canvas: HTMLCanvasElement,
+  mark: HTMLElement,
   iconUrl: string,
 ): () => void {
   const ctx = canvas.getContext('2d');
   if (!ctx) return () => {};
-  let alpha: number = CFG.bgAlpha; // per-build: narrow screens dim the mark
+  let k = 1;
 
   let particles: Particle[] = [];
   let waves: Wave[] = [];
@@ -82,6 +76,8 @@ export function mountDropzoneParticles(
   let raf = 0;
   let buildAt = 0;
   let disposed = false;
+  let ready = false;
+  let onScreen = true;
 
   const img = new Image();
   // The icon's viewBox carries generous padding — measure the ink's bounding
@@ -118,18 +114,19 @@ export function mountDropzoneParticles(
     canvas.width = w * dpr;
     canvas.height = h * dpr;
 
-    // Uniform SVG draw size D so the glyph ink fits the allowed box; the
-    // sampled region is just the ink's rectangle, right-anchored (split) or
-    // centred and dimmed on narrow screens.
-    const narrow = w < NARROW;
-    alpha = narrow ? CFG.narrowBgAlpha : CFG.bgAlpha;
+    // Uniform SVG draw size D so the glyph ink fits the mark's box, centred
+    // in it; the sampled region is just the ink's rectangle.
     const bb = bbox ?? { x: 0, y: 0, w: 1, h: 1 };
-    const markW = narrow ? CFG.narrowMarkW : CFG.markW;
-    const D = Math.floor(Math.min((w * markW) / bb.w, (h * CFG.markH) / bb.h));
+    const zoneRect = canvas.getBoundingClientRect();
+    const box = mark.getBoundingClientRect();
+    const D = Math.floor(Math.min(box.width / bb.w, box.height / bb.h));
     const inkW = Math.ceil(D * bb.w);
     const inkH = Math.ceil(D * bb.h);
-    const ox = narrow ? (w - inkW) / 2 : Math.min(w * CFG.anchorX - inkW / 2, w - inkW - 24);
-    const oy = (h - inkH) / 2;
+    if (inkW === 0 || inkH === 0) return;
+    const ox = box.left - zoneRect.left + (box.width - inkW) / 2;
+    const oy = box.top - zoneRect.top + (box.height - inkH) / 2;
+    const step = inkW / CFG.columns;
+    k = step / CFG.baseStep;
 
     const off = document.createElement('canvas');
     off.width = inkW;
@@ -140,9 +137,9 @@ export function mountDropzoneParticles(
     const data = octx.getImageData(0, 0, inkW, inkH).data;
 
     particles = [];
-    for (let y = 0; y < inkH; y += CFG.step) {
-      for (let x = 0; x < inkW; x += CFG.step) {
-        const i = (y * inkW + x) * 4;
+    for (let y = 0; y < inkH; y += step) {
+      for (let x = 0; x < inkW; x += step) {
+        const i = (Math.floor(y) * inkW + Math.floor(x)) * 4;
         if (data[i + 3] > 128) {
           const hx = ox + x;
           const hy = oy + y;
@@ -191,7 +188,7 @@ export function mountDropzoneParticles(
 
     for (const p of particles) {
       const zc = p.z - 0.5;
-      const amp = CFG.float * (2.2 + p.z * 4.5);
+      const amp = CFG.float * k * (2.2 + p.z * 4.5);
       const gx = p.hx + Math.sin(t * 0.7 + p.phase) * amp + par.x * CFG.parallax * zc * 2;
       const gy = p.hy + Math.cos(t * 0.55 + p.phase * 1.7) * amp + par.y * CFG.parallax * zc * 2;
 
@@ -231,8 +228,8 @@ export function mountDropzoneParticles(
         emerge = c * c * (3 - 2 * c);
         if (emerge < 0.02) continue;
       }
-      const size = CFG.size * p.s * (1 + zc * CFG.depth * 1.1) * (0.35 + 0.65 * emerge);
-      ctx!.globalAlpha = (1 - (1 - p.z) * CFG.depth * 0.62) * emerge * alpha;
+      const size = CFG.size * k * p.s * (1 + zc * CFG.depth * 1.1) * (0.35 + 0.65 * emerge);
+      ctx!.globalAlpha = (1 - (1 - p.z) * CFG.depth * 0.62) * emerge * CFG.alpha;
       ctx!.fillStyle = `rgb(${p.r},${p.g},${p.b})`;
       const speed = Math.hypot(p.vx, p.vy);
       if (CFG.stretch > 0 && speed > 1.5) {
@@ -255,6 +252,15 @@ export function mountDropzoneParticles(
     }
     ctx!.globalAlpha = 1;
     raf = requestAnimationFrame(tick);
+  }
+
+  function sync() {
+    const run = ready && onScreen && !document.hidden && !disposed;
+    if (run && raf === 0) raf = requestAnimationFrame(tick);
+    if (!run && raf !== 0) {
+      cancelAnimationFrame(raf);
+      raf = 0;
+    }
   }
 
   const toCanvas = (e: PointerEvent) => {
@@ -287,19 +293,29 @@ export function mountDropzoneParticles(
     if (img.complete && img.naturalWidth > 0) build();
   });
   ro.observe(canvas);
+  ro.observe(mark);
+  const io = new IntersectionObserver(([entry]) => {
+    onScreen = entry.isIntersecting;
+    sync();
+  });
+  io.observe(canvas);
+  document.addEventListener('visibilitychange', sync);
 
   img.onload = () => {
     if (disposed) return;
     measureBbox();
     build();
-    raf = requestAnimationFrame(tick);
+    ready = true;
+    sync();
   };
   img.src = iconUrl;
 
   return () => {
     disposed = true;
-    cancelAnimationFrame(raf);
+    sync();
     ro.disconnect();
+    io.disconnect();
+    document.removeEventListener('visibilitychange', sync);
     zone.removeEventListener('pointermove', onMove);
     zone.removeEventListener('pointerleave', onLeave);
     zone.removeEventListener('pointerdown', onDown);

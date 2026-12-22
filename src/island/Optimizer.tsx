@@ -3,7 +3,8 @@
 // worker only ever sees input the validator admitted.
 
 import * as Comlink from 'comlink';
-import { useRef, useState } from 'preact/hooks';
+import { useEffect, useRef, useState } from 'preact/hooks';
+import lettering from '../../slipstream-brand-kit/assets/logo/slipstream-lettering-dark.svg?url';
 import type {
   ModelReport,
   OptimizeResult,
@@ -42,6 +43,56 @@ export function Optimizer() {
   const clientRef = useRef<OptimizerClient>();
   const getClient = () => (clientRef.current ??= createOptimizerClient());
   const loadSeq = useRef(0);
+  const [over, setOver] = useState(false);
+  // The window listeners are bound once; they read the latest state and
+  // handler through these refs.
+  const stateRef = useRef(state);
+  stateRef.current = state;
+  const fileRef = useRef(handleFile);
+  fileRef.current = handleFile;
+
+  // The whole window accepts a file drop, in every state; dragged text, links
+  // and images keep their native behaviour. dragenter/dragleave fire
+  // for every element the cursor crosses; a depth counter keeps the highlight
+  // stable until the pointer truly leaves the window.
+  useEffect(() => {
+    let depth = 0;
+    const hasFile = (e: DragEvent) => e.dataTransfer?.types.includes('Files') ?? false;
+    const enter = (e: DragEvent) => {
+      if (!hasFile(e)) return;
+      e.preventDefault();
+      depth += 1;
+      setOver(true);
+    };
+    const hover = (e: DragEvent) => {
+      if (hasFile(e)) e.preventDefault();
+    };
+    const leave = (e: DragEvent) => {
+      if (!hasFile(e)) return;
+      depth = Math.max(0, depth - 1);
+      if (depth === 0) setOver(false);
+    };
+    const drop = (e: DragEvent) => {
+      if (!hasFile(e)) return;
+      e.preventDefault();
+      depth = 0;
+      setOver(false);
+      const file = e.dataTransfer?.files[0];
+      const current = stateRef.current;
+      const busy = (current.phase === 'idle' && current.busy) || current.phase === 'optimizing';
+      if (file && !busy) void fileRef.current(file);
+    };
+    window.addEventListener('dragenter', enter);
+    window.addEventListener('dragover', hover);
+    window.addEventListener('dragleave', leave);
+    window.addEventListener('drop', drop);
+    return () => {
+      window.removeEventListener('dragenter', enter);
+      window.removeEventListener('dragover', hover);
+      window.removeEventListener('dragleave', leave);
+      window.removeEventListener('drop', drop);
+    };
+  }, []);
 
   async function handleFile(file: File) {
     setState({ phase: 'idle', busy: true });
@@ -101,9 +152,10 @@ export function Optimizer() {
     }
   }
 
+  let work = null;
   if (state.phase === 'loaded') {
     const { report, file, runError } = state;
-    return (
+    work = (
       <LoadedView
         // Keyed per load: a fresh model must start from fresh settings.
         key={loadSeq.current}
@@ -113,12 +165,10 @@ export function Optimizer() {
         onReset={() => setState(IDLE)}
       />
     );
-  }
-  if (state.phase === 'optimizing') {
-    return <OptimizingView progress={state.progress} />;
-  }
-  if (state.phase === 'done') {
-    return (
+  } else if (state.phase === 'optimizing') {
+    work = <OptimizingView progress={state.progress} />;
+  } else if (state.phase === 'done') {
+    work = (
       <Results
         fileName={state.report.fileName}
         file={state.file}
@@ -127,7 +177,22 @@ export function Optimizer() {
       />
     );
   }
-  return <Dropzone onFile={handleFile} onDemo={handleDemo} busy={state.busy} error={state.error} />;
+
+  return (
+    <div class="cover" data-testid="cover">
+      <header class="cover-head">
+        <img class="cover-lettering" src={lettering} alt="Slipstream" width="160" height="40" />
+        <a class="cover-gh" href="https://github.com/juanmgh3/gltf-slipstream" target="_blank" rel="noopener">
+          Source on GitHub
+        </a>
+      </header>
+      {state.phase === 'idle' ? (
+        <Dropzone onFile={handleFile} onDemo={handleDemo} busy={state.busy} over={over} error={state.error} />
+      ) : (
+        <div class="cover-work">{work}</div>
+      )}
+    </div>
+  );
 }
 
 const PHASE_LABEL: Record<Progress['phase'], string> = {

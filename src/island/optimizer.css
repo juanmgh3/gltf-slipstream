@@ -1,110 +1,118 @@
 /* Optimizer island styles. Global by nature (Astro's style scoping can't reach
-   Preact-rendered DOM), namespaced by .dropzone / .dz-* / .report / .rp-*. */
+   Preact-rendered DOM), namespaced by .cover-* / .report / .rp-*. */
 
-/* ---- Dropzone (the idle hero mass — the largest thing on the page at
-   rest, so it gets generous padding and the tallest floor of any panel). ---- */
-.dropzone {
-  --spot-x: 50%;
-  --spot-y: 50%;
+/* ---- Cover (Carbón): the island owns the first viewport, header included.
+   Sizes are the mockup's own clamp()/min() expressions, tuned for 2560x1254.
+   svh, not dvh: a phone's browser bar sliding away must not resize the canvas,
+   which would rebuild the swarm mid-scroll. ---- */
+.cover {
   position: relative;
+  min-height: 100svh;
   overflow: hidden;
-  /* In the vertical hero the island spans the console column; the dropzone
-     caps itself and centres so it reads as a target, not a banner. */
-  width: 100%;
-  max-width: 1040px;
-  margin-inline: auto;
-  min-height: min(480px, 56vh);
-  background: var(--ss-surface);
-  border: 1px dashed var(--ss-border-strong);
-  border-radius: var(--ss-radius-lg);
-  display: flex;
-  animation: island-rise 0.5s cubic-bezier(0.22, 1, 0.36, 1) 300ms both;
-  transition:
-    background 0.25s ease,
-    border-color 0.25s ease;
-}
-/* The mark is the effect: a full-bleed particle canvas behind the content
-   (ripples need the whole zone), homing to the .dz-mark spacer's box. */
-.dz-canvas {
-  position: absolute;
-  inset: 0;
-  width: 100%;
-  height: 100%;
-  pointer-events: none;
-}
-/* Reduced-motion / pre-hydration: same background read, statically. */
-.dz-mark-static {
-  position: absolute;
-  top: 50%;
-  left: 50%;
-  height: 85%;
-  translate: -50% -50%;
-  opacity: 0.14;
-  pointer-events: none;
-}
-
-.dropzone:hover {
-  border-color: var(--ss-accent-line);
-}
-
-/* Drag-over = live: the amber moment, border goes solid. */
-.dropzone.is-over {
-  background: var(--ss-accent-soft);
-  border-style: solid;
-  border-color: var(--ss-accent-line);
-}
-.dropzone.is-over .dz-title {
-  color: var(--ss-accent-text);
-}
-
-.dz-inner {
-  position: relative;
-  margin: auto;
   display: flex;
   flex-direction: column;
+  background: var(--ss-wash-top), var(--ss-bg);
+  color: var(--ss-text);
+  font-family: var(--ss-font-sans);
+}
+
+.cover-head {
+  position: relative;
+  z-index: 4;
+  display: flex;
   align-items: center;
-  text-align: center;
-  gap: var(--ss-space-3);
-  padding: var(--ss-space-8) var(--ss-space-6);
+  justify-content: space-between;
+  gap: 24px;
+  padding: clamp(20px, 2.2vw, 56px) clamp(20px, 3.4vw, 88px);
 }
-/* Copy sits ON the swarm: a soft halo in the zone's own surface color keeps
-   every line legible without lightening the text or dimming the effect. */
-.dz-inner > p,
-.dz-inner > button {
-  text-shadow:
-    0 0 4px var(--ss-surface),
-    0 0 12px var(--ss-surface),
-    0 0 26px var(--ss-surface);
+.cover-lettering {
+  height: clamp(38px, 3.3vw, 80px);
+  width: auto;
+  aspect-ratio: 4;
+  margin-left: -0.6vw;
 }
-
-/* Split composition: copy block left on clean ground, the
-   swarm right at high opacity. Below 900px the copy re-centres and the
-   engine drops the mark behind it, faint (dropzoneParticles.ts NARROW). */
-@media (min-width: 900px) {
-  .dropzone .dz-inner {
-    margin: auto auto auto 0;
-    align-items: flex-start;
-    text-align: left;
-    max-width: 52%;
-    padding-inline: var(--ss-space-7) var(--ss-space-5);
-  }
+.cover-gh {
+  color: inherit;
+  font-size: clamp(16px, 1.15vw, 26px);
+  font-weight: 500;
+}
+.cover-gh:hover {
+  opacity: 0.8;
 }
 
-.dz-title {
+/* Between header and band: the canvas covers all of it, plus a strip under the
+   header, so floating or pushed dots are never clipped; the mark box alone
+   decides where the ink is drawn. */
+.cover-zone {
+  position: relative;
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+}
+.cover-canvas {
+  --above: 32px;
+  position: absolute;
+  inset: calc(-1 * var(--above)) 0 0;
+  width: 100%;
+  height: calc(100% + var(--above));
+  pointer-events: none;
+  transition: filter 0.25s ease;
+}
+.cover-mark {
+  position: absolute;
+  right: 3vw;
+  top: 50%;
+  transform: translateY(-50%);
+  width: min(48vw, 94vh);
+  aspect-ratio: 760 / 461;
+  pointer-events: none;
+}
+/* The icon's viewBox pads the ink; these offsets place the ink's bounding box
+   (273,551)-(1751,1447) of 2000 exactly on the mark box. */
+.cover-mark-static {
+  position: absolute;
+  left: -18.46%;
+  top: -61.43%;
+  width: 135.23%;
+  max-width: none;
+}
+.cover-zone.is-over .cover-canvas,
+.cover-zone.is-over .cover-mark-static {
+  filter: brightness(1.3);
+}
+
+.cover-text {
+  position: relative;
+  z-index: 1;
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  align-items: flex-start;
+  gap: clamp(18px, 2vw, 50px);
+  /* The right padding reserves the mark's column, so on narrow desktops the
+     sentence wraps before it reaches the swarm. */
+  padding: 0 calc(3vw + min(48vw, 94vh)) 0 clamp(20px, 3.4vw, 88px);
+}
+.cover-h1 {
   font-family: var(--ss-font-display);
+  font-size: clamp(34px, 4.7vw, 122px);
+  line-height: 1.02;
+  letter-spacing: -0.03em;
+  font-weight: 750;
   font-stretch: var(--ss-stretch-display);
-  font-size: var(--ss-fs-h2);
-  font-weight: var(--ss-w-semibold);
-  letter-spacing: var(--ss-tracking-tight);
-  transition: color 0.25s ease;
+  font-variation-settings: 'wdth' 125;
 }
-.dz-hint {
-  font-family: var(--ss-font-mono);
-  font-size: var(--ss-fs-small);
-  color: var(--ss-text-muted);
+.cover-lede {
+  max-width: 27em;
+  text-wrap: pretty;
+  font-size: clamp(17px, 1.3vw, 32px);
+  line-height: 1.5;
+  color: var(--ss-text);
+  opacity: 0.88;
 }
 
-.dz-input {
+.cover-input {
   position: absolute;
   width: 1px;
   height: 1px;
@@ -112,92 +120,109 @@
   clip-path: inset(50%);
   white-space: nowrap;
 }
-.dz-browse {
-  margin-top: var(--ss-space-3);
+.cover-open {
+  border-radius: 10px;
   background: var(--ss-accent);
   color: var(--ss-accent-ink);
-  font-weight: var(--ss-w-semibold);
-  font-size: var(--ss-fs-small);
-  padding: var(--ss-space-2) var(--ss-space-5);
+  font-size: clamp(17px, 1.25vw, 30px);
+  font-weight: 650;
+  padding: 1em 1.7em;
   cursor: pointer;
-  clip-path: polygon(
-    0 0,
-    calc(100% - var(--ss-notch)) 0,
-    100% var(--ss-notch),
-    100% 100%,
-    0 100%
-  );
-  transition: filter 0.15s ease, translate 0.15s ease;
 }
-.dz-browse:hover {
-  filter: brightness(1.06);
-  translate: 0 -1px;
+.cover-open:hover {
+  opacity: 0.8;
 }
-.dz-browse:active {
-  translate: 0 0;
-  filter: brightness(0.97);
+.cover-input:focus-visible + .cover-open {
+  outline: 3px solid var(--ss-text);
+  outline-offset: 3px;
 }
-.dz-input:focus-visible + .dz-browse {
-  outline: 2px solid var(--ss-focus-ring);
-  outline-offset: 2px;
+.cover-zone.is-over .cover-open {
+  outline: 3px solid var(--ss-accent);
+  outline-offset: 4px;
 }
-.dz-input:disabled + .dz-browse {
-  filter: saturate(0.4) brightness(0.8);
+.cover-input:disabled + .cover-open {
   cursor: progress;
 }
 
-/* Click-to-try: deliberately quiet next to the browse CTA — a mono text link. */
-.dz-demo {
-  background: none;
-  border: 0;
-  padding: 0;
-  font-family: var(--ss-font-mono);
-  font-size: var(--ss-fs-small);
-  color: var(--ss-text-muted);
-  text-decoration: underline;
-  text-decoration-style: dashed;
-  text-decoration-color: var(--ss-border-strong);
-  text-underline-offset: 0.35em;
-  cursor: pointer;
-  transition: color 0.15s ease, text-decoration-color 0.15s ease;
+.cover-status,
+.cover-error {
+  max-width: 27em;
+  font-size: clamp(16px, 1.1vw, 26px);
+  line-height: 1.5;
 }
-.dz-demo:hover {
-  color: var(--ss-accent-text);
-  text-decoration-color: var(--ss-accent-line);
-}
-.dz-demo:focus-visible {
-  outline: 2px solid var(--ss-focus-ring);
-  outline-offset: 2px;
-}
-.dz-demo:disabled {
-  opacity: 0.5;
-  cursor: progress;
-}
-
-.dz-attribution {
-  margin-top: calc(-1 * var(--ss-space-2));
-  font-family: var(--ss-font-mono);
-  font-size: var(--ss-fs-kicker);
-  letter-spacing: var(--ss-tracking-kicker);
-  text-transform: uppercase;
-  color: var(--ss-text-muted);
-}
-
-.dz-error {
-  max-width: 44ch;
-  font-family: var(--ss-font-mono);
-  font-size: var(--ss-fs-small);
-  line-height: var(--ss-lh-snug);
+.cover-error {
   color: var(--ss-danger);
 }
 
-.dz-privacy {
-  margin-top: var(--ss-space-2);
-  font-family: var(--ss-font-mono);
-  font-size: var(--ss-fs-kicker);
-  letter-spacing: var(--ss-tracking-kicker);
-  text-transform: uppercase;
-  color: var(--ss-text-muted);
+/* The demo band: a real button, the rover breaking its top edge. */
+.cover-band {
+  position: relative;
+  z-index: 2;
+  display: flex;
+  align-items: center;
+  gap: clamp(16px, 2vw, 50px);
+  width: 100%;
+  border: 0;
+  background: var(--ss-surface-2);
+  box-shadow: var(--ss-edge-lit);
+  color: var(--ss-text);
+  text-align: left;
+  padding: clamp(16px, 1.6vw, 40px) clamp(20px, 3.4vw, 88px);
+  cursor: pointer;
+}
+.cover-band:hover .cover-band-text {
+  opacity: 0.8;
+}
+.cover-band:focus-visible {
+  outline: 3px solid var(--ss-text);
+  outline-offset: -3px;
+}
+.cover-band:disabled {
+  cursor: progress;
+}
+.cover-rover {
+  width: clamp(120px, min(19vw, 27vh), 480px);
+  height: auto;
+  margin: max(-10.5vw, -14vh) 0 -0.6vw;
+}
+.cover-band-text {
+  font-size: clamp(18px, 1.6vw, 40px);
+  font-weight: 600;
+  font-stretch: var(--ss-stretch-display);
+  font-variation-settings: 'wdth' 125;
+}
+
+/* The report, run and result views sit in a centred column under the header. */
+.cover-work {
+  flex: 1;
+  width: 100%;
+  max-width: 1280px;
+  margin-inline: auto;
+  padding: var(--ss-space-6) var(--ss-gutter);
+  color: var(--ss-text-body);
+}
+@media (min-width: 1920px) {
+  .cover-work {
+    max-width: 1880px;
+  }
+}
+
+@media (max-width: 760px) {
+  .cover-text {
+    padding-right: clamp(20px, 3.4vw, 88px);
+  }
+  .cover-mark {
+    position: relative;
+    inset: auto;
+    transform: none;
+    width: 96%;
+    margin: 0 2%;
+  }
+  .cover-rover {
+    align-self: flex-start;
+    width: 150px;
+    margin-top: -62px;
+  }
 }
 
 /* ---- Model report (loaded state, same panel footprint) ---- */
@@ -1029,7 +1054,6 @@
 }
 
 @media (max-width: 900px) {
-  .dropzone,
   .report {
     min-height: 320px;
   }

@@ -11,3 +11,9 @@
   NASA/JPL-Caltech is given as a courtesy.
 - **Modifications:** none — the file is bundled as downloaded, so the demo shows this
   tool's optimization against the untouched original.
+
+## `perseverance.webp`
+
+The cover's demo band image (800x625, transparent WebP): a render of the bundled
+`perseverance.glb` above, made for this site. Same source and license — NASA/JPL-Caltech,
+CC0 1.0.

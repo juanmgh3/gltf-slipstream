@@ -2,7 +2,7 @@
 // the file picker; invalid input is rejected with a clear message without killing the
 // app; and the network carries no model payload (privacy is architectural).
 // Fixtures are generated in-memory by the Node side of Playwright — nothing on disk.
-import { test, expect, type Page } from '@playwright/test';
+import { test, expect, type JSHandle, type Locator, type Page } from '@playwright/test';
 import { embeddedGltf, junkBytes, plainGlb } from '../test/fixtures/generate';
 
 const report = (page: Page) => page.getByRole('region', { name: /model report/i });
@@ -16,8 +16,8 @@ async function pickFile(page: Page, name: string, bytes: Uint8Array, mimeType: s
   await input.setInputFiles({ name, mimeType, buffer: Buffer.from(bytes) });
 }
 
-/** Real `drop` event on the dropzone, carrying a File built inside the page. */
-async function dropFile(page: Page, name: string, bytes: Uint8Array) {
+/** Real `drop` event on `target` (the cover by default), carrying a File built inside the page. */
+async function dropFile(page: Page, name: string, bytes: Uint8Array, target = '[data-testid="cover"]') {
   await expect(page.getByTestId('file-input')).toBeEnabled(); // hydration gate, as above
   const dataTransfer = await page.evaluateHandle(
     ({ data, fileName }) => {
@@ -27,8 +27,20 @@ async function dropFile(page: Page, name: string, bytes: Uint8Array) {
     },
     { data: Array.from(bytes), fileName: name },
   );
-  await page.getByTestId('dropzone').dispatchEvent('drop', { dataTransfer });
+  const spot = page.locator(target).first();
+  // The browser only fires `drop` where `dragover` was cancelled; otherwise it
+  // navigates to the file.
+  expect(await fireDrag(spot, 'dragover', dataTransfer)).toBe(true);
+  await spot.dispatchEvent('drop', { dataTransfer });
 }
+
+/** Dispatches a drag event and reports whether the page cancelled it. */
+const fireDrag = (spot: Locator, type: string, dataTransfer: JSHandle<DataTransfer>) =>
+  spot.evaluate(
+    (el, { type, dataTransfer }) =>
+      !el.dispatchEvent(new DragEvent(type, { dataTransfer, bubbles: true, cancelable: true })),
+    { type, dataTransfer },
+  );
 
 test('.glb reaches loaded via the file picker', async ({ page }) => {
   await page.goto('/');
@@ -42,6 +54,40 @@ test('.glb reaches loaded via drag-and-drop', async ({ page }) => {
   await dropFile(page, 'plain.glb', await plainGlb());
   await expect(report(page)).toBeVisible();
   await expect(report(page)).toContainText('plain.glb');
+});
+
+for (const [where, target] of [
+  ['the header', '[data-testid="cover"] header'],
+  ['the band', '[data-testid="demo-button"]'],
+  ['the empty background', 'body'],
+]) {
+  test(`Scenario: drop anywhere — on ${where}`, async ({ page }) => {
+    await page.goto('/');
+    await dropFile(page, 'plain.glb', await plainGlb(), target);
+    await expect(report(page)).toBeVisible();
+    await expect(report(page)).toContainText('plain.glb');
+  });
+}
+
+test('only a dragged file lights the cover up', async ({ page }) => {
+  await page.goto('/');
+  await expect(page.getByTestId('file-input')).toBeEnabled();
+  const lit = page.locator('.cover-zone.is-over');
+  const carrying = (kind: 'text' | 'file') =>
+    page.evaluateHandle((kind) => {
+      const dt = new DataTransfer();
+      if (kind === 'text') dt.setData('text/plain', 'some words');
+      else dt.items.add(new File(['x'], 'x.glb'));
+      return dt;
+    }, kind);
+  const cover = page.getByTestId('cover');
+  expect(await fireDrag(cover, 'dragenter', await carrying('text'))).toBe(false);
+  await expect(lit).toHaveCount(0);
+  const file = await carrying('file');
+  expect(await fireDrag(cover, 'dragenter', file)).toBe(true);
+  await expect(lit).toHaveCount(1);
+  await fireDrag(cover, 'dragleave', file);
+  await expect(lit).toHaveCount(0);
 });
 
 test('embedded .gltf reaches loaded via the file picker', async ({ page }) => {

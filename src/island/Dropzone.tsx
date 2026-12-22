@@ -1,6 +1,6 @@
-// Load surface: drag-and-drop AND file picker. Doubles as the idle hero mass:
-// oversized target, the icon as an interactive particle swarm, amber solid
-// border on drag-over — the live moment.
+// The cover below the header: headline, sentence and "Open a model" on the
+// left, the icon as an interactive particle swarm on the right, and the demo
+// band along the bottom. Drops are handled at window level by the island.
 
 import { useEffect, useRef, useState } from 'preact/hooks';
 import iconDark from '../../slipstream-brand-kit/assets/logo/slipstream-icon-dark.svg?url';
@@ -13,20 +13,19 @@ interface DropzoneProps {
   onDemo: () => void;
   /** True while a file is being read/analyzed — input is ignored meanwhile. */
   busy: boolean;
+  /** A file is being dragged over the window. */
+  over: boolean;
   error?: string;
 }
 
-export function Dropzone({ onFile, onDemo, busy, error }: DropzoneProps) {
-  const [isOver, setOver] = useState(false);
+export function Dropzone({ onFile, onDemo, busy, over, error }: DropzoneProps) {
   // The input is server-rendered disabled and only enabled once this effect runs
   // after hydration — a file picked before the change handler exists would be lost.
   const [ready, setReady] = useState(false);
   useEffect(() => setReady(true), []);
-  // dragenter/dragleave fire for every child the cursor crosses; a depth counter
-  // keeps the highlight stable until the pointer truly leaves the zone.
-  const depth = useRef(0);
-  const zoneRef = useRef<HTMLElement>(null);
+  const zoneRef = useRef<HTMLDivElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
+  const markRef = useRef<HTMLDivElement>(null);
 
   // SSR and reduced-motion render the static icon; the canvas swarm is a
   // hydration upgrade. Icon variant follows the active theme (sampled colors:
@@ -36,81 +35,68 @@ export function Dropzone({ onFile, onDemo, busy, error }: DropzoneProps) {
     setFx(!window.matchMedia('(prefers-reduced-motion: reduce)').matches);
   }, []);
   useEffect(() => {
-    if (!fx || !zoneRef.current || !canvasRef.current) return;
+    if (!fx || !zoneRef.current || !canvasRef.current || !markRef.current) return;
     const light = document.documentElement.dataset.theme === 'light';
-    return mountDropzoneParticles(zoneRef.current, canvasRef.current, light ? iconLight : iconDark);
+    return mountDropzoneParticles(zoneRef.current, canvasRef.current, markRef.current, light ? iconLight : iconDark);
   }, [fx]);
 
-  const take = (file: File | undefined) => {
-    if (file && !busy) onFile(file);
-  };
-
   return (
-    <section
-      ref={zoneRef}
-      class={`dropzone${isOver ? ' is-over' : ''}`}
-      data-testid="dropzone"
-      aria-label="Load a model"
-      onDragEnter={(e) => {
-        e.preventDefault();
-        depth.current += 1;
-        setOver(true);
-      }}
-      onDragOver={(e) => e.preventDefault()}
-      onDragLeave={() => {
-        depth.current = Math.max(0, depth.current - 1);
-        if (depth.current === 0) setOver(false);
-      }}
-      onDrop={(e) => {
-        e.preventDefault();
-        depth.current = 0;
-        setOver(false);
-        take(e.dataTransfer?.files[0]);
-      }}
-    >
-      {/* The mark as a background element: full-bleed pointer-blind canvas,
-          swarm at real scale under translucency, copy legible on top. */}
-      {fx && <canvas ref={canvasRef} class="dz-canvas" aria-hidden="true" />}
-      {!fx && <img class="dz-mark-static" src={iconDark} alt="" aria-hidden="true" />}
-      <div class="dz-inner">
-        <p class="dz-title">{busy ? 'Reading model…' : 'Drop a .glb or .gltf'}</p>
-        <p class="dz-hint">or browse — self-contained .gltf works too</p>
-        <input
-          class="dz-input"
-          type="file"
-          id="file-input"
-          data-testid="file-input"
-          accept=".glb,.gltf"
-          disabled={busy || !ready}
-          onChange={(e) => {
-            const input = e.currentTarget;
-            take(input.files?.[0]);
-            input.value = ''; // re-picking the same file must fire change again
-          }}
-        />
-        <label class="dz-browse" for="file-input">
-          Browse files
-        </label>
-        {/* Same hydration gate as the input: a pre-hydration click has no handler. */}
-        <button
-          class="dz-demo"
-          type="button"
-          data-testid="demo-button"
-          disabled={busy || !ready}
-          onClick={onDemo}
-        >
-          No model handy? Try the Perseverance rover
-        </button>
-        <p class="dz-attribution" data-testid="demo-attribution">
-          NASA/JPL-Caltech · public domain (CC0)
-        </p>
-        {error && (
-          <p class="dz-error" role="alert">
-            {error}
+    <>
+      <div ref={zoneRef} class={`cover-zone${over ? ' is-over' : ''}`}>
+        {fx && <canvas ref={canvasRef} class="cover-canvas" aria-hidden="true" />}
+        <div ref={markRef} class="cover-mark" data-testid="mark" aria-hidden="true">
+          {!fx && <img class="cover-mark-static" src={iconDark} alt="" />}
+        </div>
+        <div class="cover-text" data-testid="cover-text">
+          <h1 class="cover-h1">
+            Lighter models.
+            <br />
+            Same shape.
+          </h1>
+          <p class="cover-lede">
+            Drop a .glb anywhere on this page. It gets smaller right here in your browser and never leaves
+            your machine.
           </p>
-        )}
-        <p class="dz-privacy">Processed locally — nothing is uploaded.</p>
+          <input
+            class="cover-input"
+            type="file"
+            id="file-input"
+            data-testid="file-input"
+            accept=".glb,.gltf"
+            disabled={busy || !ready}
+            onChange={(e) => {
+              const input = e.currentTarget;
+              const file = input.files?.[0];
+              if (file && !busy) onFile(file);
+              input.value = ''; // re-picking the same file must fire change again
+            }}
+          />
+          <label class="cover-open" for="file-input">
+            Open a model
+          </label>
+          {busy && (
+            <p class="cover-status" role="status">
+              Reading model…
+            </p>
+          )}
+          {error && (
+            <p class="cover-error" role="alert">
+              {error}
+            </p>
+          )}
+        </div>
       </div>
-    </section>
+      {/* Same hydration gate as the input: a pre-hydration click has no handler. */}
+      <button
+        class="cover-band"
+        type="button"
+        data-testid="demo-button"
+        disabled={busy || !ready}
+        onClick={onDemo}
+      >
+        <img class="cover-rover" src="/demo/perseverance.webp" alt="" width="800" height="625" />
+        <span class="cover-band-text">No model at hand? Take NASA’s Perseverance rover for a run.</span>
+      </button>
+    </>
   );
 }

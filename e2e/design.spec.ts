@@ -208,14 +208,12 @@ test.describe('results hero delta', () => {
   });
 });
 
-// The page shell — permanent privacy kicker, below-fold sections, demo
-// attribution visible in idle, and no horizontal overflow across the
-// supported viewport range (375 through 2560).
+// The page shell — below-fold sections, the demo band with its credit below,
+// and no horizontal overflow across the supported viewport range (375 through 2560).
 test.describe('page shell', () => {
-  test('the privacy kicker is visible on load', async ({ page }) => {
+  test('the cover sentence promises the model stays local', async ({ page }) => {
     await page.goto('/');
-    await expect(page.getByTestId('privacy-kicker')).toBeVisible();
-    await expect(page.getByTestId('privacy-kicker')).toContainText(/100% local/i);
+    await expect(page.getByText(/never leaves your machine\./i).first()).toBeVisible();
   });
 
   test('the three below-fold sections exist by heading', async ({ page }) => {
@@ -225,17 +223,17 @@ test.describe('page shell', () => {
     await expect(page.getByRole('heading', { name: /honest machinery/i })).toBeVisible();
   });
 
-  test('demo attribution is visible in the idle dropzone', async ({ page }) => {
+  test('the demo band names the rover and the credits name its source', async ({ page }) => {
     await page.goto('/');
-    const attribution = page.getByTestId('demo-attribution');
-    await expect(attribution).toBeVisible();
-    await expect(attribution).toContainText(/NASA\/JPL-Caltech/i);
-    await expect(attribution).toContainText(/CC0/i);
+    await expect(page.getByTestId('demo-button')).toContainText(/Perseverance/);
+    const credits = page.locator('#credits');
+    await expect(credits).toContainText(/NASA\/JPL-Caltech/i);
+    await expect(credits).toContainText(/CC0/i);
   });
 
   test('the header links to the GitHub repo', async ({ page }) => {
     await page.goto('/');
-    const gh = page.getByRole('link', { name: 'View source on GitHub' });
+    const gh = page.getByRole('link', { name: 'Source on GitHub' });
     await expect(gh).toBeVisible();
     await expect(gh).toHaveAttribute('href', 'https://github.com/juanmgh3/gltf-slipstream');
   });
@@ -255,4 +253,131 @@ test.describe('page shell', () => {
       expect(overflow).toBeLessThanOrEqual(0);
     });
   }
+});
+
+type Rect = { left: number; top: number; right: number; bottom: number };
+
+// The text block is the union of the headline, the sentence and the open button.
+async function coverRects(page: Page) {
+  return page.evaluate(() => {
+    const rect = (el: Element) => {
+      const r = el.getBoundingClientRect();
+      return { left: r.left, top: r.top, right: r.right, bottom: r.bottom };
+    };
+    const text = [...document.querySelectorAll('[data-testid="cover-text"] > :not(input)')].map(rect);
+    const union = text.reduce((a, b) => ({
+      left: Math.min(a.left, b.left),
+      top: Math.min(a.top, b.top),
+      right: Math.max(a.right, b.right),
+      bottom: Math.max(a.bottom, b.bottom),
+    }));
+    return {
+      text,
+      union,
+      mark: rect(document.querySelector('[data-testid="mark"]')!),
+      header: rect(document.querySelector('[data-testid="cover"] header')!),
+      band: rect(document.querySelector('[data-testid="demo-button"]')!),
+      rover: rect(document.querySelector('[data-testid="demo-button"] img')!),
+    };
+  });
+}
+
+const overlaps = (a: Rect, b: Rect) =>
+  a.left < b.right - 0.5 && b.left < a.right - 0.5 && a.top < b.bottom - 0.5 && b.top < a.bottom - 0.5;
+
+test.describe('cover', () => {
+  for (const viewport of [
+    { width: 1440, height: 900 },
+    { width: 2560, height: 1254 },
+    { width: 2560, height: 1440 },
+  ]) {
+    test(`Scenario: mark is centred on the text at ${viewport.width}x${viewport.height}`, async ({ page }) => {
+      await page.setViewportSize(viewport);
+      await page.goto('/');
+      await page.evaluate(() => document.fonts.ready);
+      const { union, mark } = await coverRects(page);
+      const textMid = (union.top + union.bottom) / 2;
+      const markMid = (mark.top + mark.bottom) / 2;
+      expect(mark.bottom - mark.top).toBeGreaterThan(100);
+      expect(Math.abs(textMid - markMid)).toBeLessThanOrEqual(4);
+    });
+  }
+
+  for (const viewport of [
+    { width: 400, height: 860 },
+    { width: 768, height: 1024 },
+    { width: 1440, height: 900 },
+    { width: 2560, height: 1440 },
+  ]) {
+    test(`Scenario: cover fits every size at ${viewport.width}px`, async ({ page }) => {
+      await page.setViewportSize(viewport);
+      await page.goto('/');
+      await page.evaluate(() => document.fonts.ready);
+      const overflow = await page.evaluate(
+        () => document.documentElement.scrollWidth - document.documentElement.clientWidth,
+      );
+      expect(overflow).toBeLessThanOrEqual(0);
+      const { text, mark, header, band, rover } = await coverRects(page);
+      for (const line of text) {
+        for (const [name, other] of Object.entries({ mark, header, band, rover })) {
+          expect(overlaps(line, other), `${name} overlaps the text`).toBe(false);
+        }
+      }
+    });
+  }
+
+  test('the canvas leaves room above the mark on a phone', async ({ page }) => {
+    await page.setViewportSize({ width: 400, height: 860 });
+    await page.goto('/');
+    const canvas = (await page.locator('[data-testid="cover"] canvas').boundingBox())!;
+    const mark = (await page.getByTestId('mark').boundingBox())!;
+    expect(mark.y - canvas.y).toBeGreaterThanOrEqual(16);
+  });
+
+  test('the page has one main landmark', async ({ page }) => {
+    await page.goto('/');
+    await expect(page.getByRole('main')).toHaveCount(1);
+    await expect(page.getByRole('main').getByRole('heading', { level: 1 })).toBeVisible();
+  });
+
+  test('Scenario: reduced motion shows the still mark', async ({ page }) => {
+    await page.emulateMedia({ reducedMotion: 'reduce' });
+    await page.addInitScript(() => {
+      const w = window as unknown as { __raf: number };
+      w.__raf = 0;
+      const raf = window.requestAnimationFrame.bind(window);
+      window.requestAnimationFrame = (cb) => {
+        w.__raf += 1;
+        return raf(cb);
+      };
+    });
+    await page.goto('/');
+    await expect(page.getByTestId('file-input')).toBeEnabled();
+    await expect(page.getByTestId('mark').locator('img')).toBeVisible();
+    await expect(page.locator('[data-testid="cover"] canvas')).toHaveCount(0);
+    await page.waitForTimeout(300);
+    const before = await page.evaluate(() => (window as unknown as { __raf: number }).__raf);
+    await page.waitForTimeout(600);
+    const after = await page.evaluate(() => (window as unknown as { __raf: number }).__raf);
+    expect(after - before).toBe(0);
+  });
+
+  test('the swarm runs when motion is allowed', async ({ page }) => {
+    await page.addInitScript(() => {
+      const w = window as unknown as { __raf: number };
+      w.__raf = 0;
+      const raf = window.requestAnimationFrame.bind(window);
+      window.requestAnimationFrame = (cb) => {
+        w.__raf += 1;
+        return raf(cb);
+      };
+    });
+    await page.goto('/');
+    await expect(page.locator('[data-testid="cover"] canvas')).toHaveCount(1);
+    await page.waitForTimeout(300);
+    const before = await page.evaluate(() => (window as unknown as { __raf: number }).__raf);
+    await page.waitForTimeout(600);
+    const after = await page.evaluate(() => (window as unknown as { __raf: number }).__raf);
+    expect(after - before).toBeGreaterThan(10);
+  });
 });
