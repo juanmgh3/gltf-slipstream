@@ -65,7 +65,11 @@ export function CompareViewer({ original, optimizedUrl }: CompareViewerProps) {
       ...configHost.ModelViewerElement,
       dracoDecoderLocation: new URL('/mv-draco/', location.origin).href,
     };
-    void import('@google/model-viewer').then(() => {
+    void import('@google/model-viewer').then(({ ModelViewerElement }) => {
+      // On a slow machine model-viewer draws a moving scene at a lower
+      // resolution, and it does so per viewer: the original ends up blurrier
+      // than the optimized one, which would falsify the comparison.
+      ModelViewerElement.minimumRenderScale = 1;
       if (!cancelled) setReady(true);
     });
     return () => {

@@ -46,6 +46,29 @@ test.describe('compare stage', () => {
     expect(column.x + column.width).toBeLessThanOrEqual(stageBox!.x + 0.5);
   });
 
+  test('both viewers always draw at full resolution', async ({ page }) => {
+    // model-viewer reports the lowest resolution it may drop to on every rescale.
+    await page.addInitScript(() => {
+      const w = window as unknown as { __floors: number[] };
+      w.__floors = [];
+      document.addEventListener(
+        'render-scale',
+        (e) => {
+          const { minimumDpr, reportedDpr } = (e as CustomEvent<{ minimumDpr: number; reportedDpr: number }>).detail;
+          w.__floors.push(minimumDpr / reportedDpr);
+        },
+        true,
+      );
+    });
+    await optimizeDense(page);
+    await waitBothLoaded(page);
+    await page.evaluate(() => ((window as unknown as { __floors: number[] }).__floors = []));
+    await page.setViewportSize({ width: 1200, height: 760 });
+    const floors = () => page.evaluate(() => (window as unknown as { __floors: number[] }).__floors);
+    await expect.poll(async () => (await floors()).length).toBeGreaterThanOrEqual(2);
+    expect(new Set(await floors())).toEqual(new Set([1]));
+  });
+
   test('both viewers open on the same three-quarter view', async ({ page }) => {
     await optimizeDense(page);
     await waitBothLoaded(page);
