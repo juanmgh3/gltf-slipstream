@@ -1,0 +1,89 @@
+<div class="file" aria-hidden="true">
+  <div class="file-dots"><canvas></canvas></div>
+  <p class="file-size"><span data-size>0.0</span> MB</p>
+  <p class="file-note">The demo rover. Each dot is 0.1 MB, amber is what you download.</p>
+</div>
+
+<script>
+  import { mountFileDots } from '../island/fileDots';
+
+  const go = mountFileDots(document.querySelector<HTMLElement>('.file')!);
+  const steps = [...document.querySelectorAll<HTMLElement>('[data-file-step]')];
+
+  // Each step lights up as it reaches the reading line and dims as it leaves.
+  let queued = 0;
+  const update = () => {
+    queued = 0;
+    const line = innerHeight * (innerWidth > 900 ? 0.5 : 0.76);
+    let now = 0;
+    const rects = steps.map((el) => el.getBoundingClientRect());
+    steps.forEach((el, i) => {
+      const r = rects[i];
+      const middle = r.top + r.height / 2;
+      const off = Math.abs(middle - line) / (r.height * 0.75);
+      el.style.setProperty('--near', Math.max(0, Math.min(1, 1.25 - off)).toFixed(3));
+      if (middle < line + innerHeight * 0.16) now = i + 1;
+    });
+    go(now);
+  };
+  let near = false;
+  const queue = () => (queued ||= requestAnimationFrame(update));
+  addEventListener('scroll', () => near && queue(), { passive: true });
+  addEventListener('resize', queue);
+  new IntersectionObserver(([entry]) => {
+    near = entry.isIntersecting;
+    queue(); // on the way out too, so the last step holds however fast it went by
+  }).observe(document.querySelector('.fold-file')!);
+</script>
+
+<style>
+  .file {
+    --gap: min(calc((44vw - clamp(20px, 3.4vw, 88px) - 2vw) / 16), 5.4vh);
+  }
+  /* Every dot leaves its mark, so what is gone still reads. */
+  .file-dots {
+    --r: calc(var(--gap) * 0.28);
+    position: relative;
+    width: calc(var(--gap) * 16);
+    height: calc(var(--gap) * 7);
+    padding: 0 calc(var(--gap) * 0.2) calc(var(--gap) * 0.2) 0;
+    background-clip: content-box;
+    background-size: var(--gap) var(--gap);
+    background-image: radial-gradient(
+      circle at var(--r) var(--r),
+      var(--ss-border-strong) calc(var(--r) - 0.5px),
+      transparent calc(var(--r) + 0.5px)
+    );
+  }
+  .file-dots canvas {
+    position: absolute;
+    left: calc(var(--gap) * -1.5);
+    top: calc(var(--gap) * -1.5);
+    width: calc(var(--gap) * 19);
+    height: calc(var(--gap) * 10.5);
+    max-width: none;
+    pointer-events: none;
+  }
+  .file-size {
+    position: relative;
+    margin-top: clamp(14px, 1.6vw, 40px);
+    font-family: var(--ss-font-display);
+    font-size: clamp(34px, 4.4vw, 112px);
+    font-weight: 750;
+    line-height: 1.05;
+    letter-spacing: -0.03em;
+    font-stretch: var(--ss-stretch-display);
+    font-variation-settings: 'wdth' 125;
+  }
+  .file-note {
+    position: relative;
+    margin-top: 0.5em;
+    font-size: clamp(15px, 1.08vw, 26px);
+    opacity: 0.88;
+  }
+  @media (max-width: 900px) {
+    .file {
+      --gap: min(calc((100vw - 40px) / 16.2), 3.4vh);
+    }
+  }
+</style>

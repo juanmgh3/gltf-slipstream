@@ -1,6 +1,41 @@
 ---
 import Base from '../layouts/Base.astro';
+import FileDots from '../components/FileDots.astro';
+import { DEMO_FILE } from '../components/demoFile';
+import { Signature } from '../island/Signature';
 import { Optimizer } from '../island/Optimizer';
+import lock from '../../package-lock.json';
+import spec from '../../e2e/load-path.spec.ts?raw';
+
+const REPO = 'https://github.com/juanmgh3/gltf-slipstream';
+
+// The privacy test as it is in the repo, so the page cannot drift from it.
+const lines = spec.replaceAll('\r', '').split('\n');
+const first = lines.findIndex((line) => line.startsWith("test('privacy: loading a model"));
+const last = lines.indexOf('});', first);
+if (first < 0 || last < 0) throw new Error('e2e/load-path.spec.ts no longer has the privacy test this page shows');
+const proof = lines
+  .slice(first, last + 1)
+  .map((line) => {
+    const text = line.trimStart();
+    const signed = text.startsWith('expect(offenders)');
+    return { indent: line.slice(0, line.length - text.length), text, signed, key: signed || text.startsWith('if (') };
+  });
+
+const [textures, geometry] = DEMO_FILE;
+const inOut = (...parts: typeof DEMO_FILE) => {
+  const mb = (side: 'from' | 'to') => parts.reduce((sum, part) => sum + part[side], 0).toFixed(1);
+  return `${mb('from')} MB in. ${mb('to')} MB out.`;
+};
+
+const versions = lock.packages as Record<string, { version: string }>;
+const PARTS = [
+  { name: 'glTF Transform', does: 'Reads and rewrites the file', pkg: '@gltf-transform/core', href: 'https://gltf-transform.dev' },
+  { name: 'DRACO', does: 'Compresses the geometry', pkg: 'draco3d', href: 'https://google.github.io/draco/' },
+  { name: 'jSquash', does: 'Encodes the WebP textures', pkg: '@jsquash/webp', href: 'https://github.com/jamsinclair/jSquash' },
+  { name: 'Comlink', does: 'Talks to the Web Worker', pkg: 'comlink', href: 'https://github.com/GoogleChromeLabs/comlink' },
+  { name: 'model-viewer', does: 'Draws the before and after', pkg: '@google/model-viewer', href: 'https://modelviewer.dev' },
+];
 ---
 
 <Base title="Slipstream — glTF/GLB optimizer">
@@ -10,53 +45,81 @@ import { Optimizer } from '../island/Optimizer';
           link and the headline change with the state. */}
       <Optimizer client:load />
 
-      <section class="fold" id="how-it-works">
-        <h2 class="fold-h">Three sectors, one worker.</h2>
-        <div class="fold-body fold-steps">
-          <div class="fold-step">
+      <section class="fold fold-file" id="how-it-works">
+        <div class="fold-pin">
+          <h2 class="fold-h" data-enter>Three sectors, one worker.</h2>
+          <FileDots />
+        </div>
+        <div class="fold-steps">
+          <div class="fold-step" data-file-step>
             <h3 class="fold-step-h">Textures</h3>
             <p>
               Each texture is re-encoded to WebP with a quality that fits its role. If the original is already
               smaller, the original stays. You can override any of them.
             </p>
+            <p class="fold-fig">{inOut(textures)}</p>
           </div>
-          <div class="fold-step">
+          <div class="fold-step" data-file-step>
             <h3 class="fold-step-h">Geometry</h3>
             <p>
               Meshes are compressed with DRACO, never simplified, so every visible triangle stays. Rigged and morphing
               models skip this step.
             </p>
+            <p class="fold-fig">{inOut(geometry)}</p>
           </div>
-          <div class="fold-step">
+          <div class="fold-step" data-file-step>
             <h3 class="fold-step-h">Write</h3>
             <p>
               Compressed geometry and textures are repacked into one GLB, ready to download straight from the tab.
             </p>
+            <p class="fold-fig">{inOut(...DEMO_FILE)}</p>
           </div>
         </div>
       </section>
 
       <section class="fold" id="privacy">
-        <h2 class="fold-h">Nothing leaves your machine.</h2>
+        <h2 class="fold-h" data-enter>Nothing leaves your machine.</h2>
         <div class="fold-body">
           <p>
             There is no upload path in this codebase. Your file goes from disk to an <code>ArrayBuffer</code>, into
             a Web Worker, and back out as a downloadable blob. No request ever carries it.
           </p>
           <p>
-            This isn&rsquo;t just a claim: the end-to-end test suite asserts zero non-local network requests during
-            a full optimize run.
+            This isn&rsquo;t just a claim. This test opens a model in a real browser and fails if any request has a
+            body or goes anywhere but this site and the font server.
           </p>
         </div>
+        <figure class="proof">
+          <figcaption>
+            <a href={`${REPO}/blob/main/e2e/load-path.spec.ts`} target="_blank" rel="noopener">e2e/load-path.spec.ts</a>
+          </figcaption>
+          <pre tabindex="0" data-enter><code>{
+            proof.map(({ indent, text, key, signed }, i) => (
+              <span class:list={['line', { 'is-key': key }]} style={`--i:${i}`}>{indent}{
+                signed ? <span class="signed">{text}<Signature id="sig-proof" /></span> : text
+              }{'\n'}</span>
+            ))
+          }</code></pre>
+        </figure>
       </section>
 
       <section class="fold" id="credits">
-        <h2 class="fold-h">Honest machinery.</h2>
+        <h2 class="fold-h" data-enter>Honest machinery.</h2>
         <div class="fold-body">
+          <ul class="parts" data-enter>
+            {
+              PARTS.map(({ name, does, href, pkg }, i) => (
+                <li style={`--i:${i}`}>
+                  <a href={href} target="_blank" rel="noopener">{name}</a>
+                  <span>{does}</span>
+                  <code>{versions[`node_modules/${pkg}`].version}</code>
+                </li>
+              ))
+            }
+          </ul>
           <p>
-            Demo model: Perseverance rover, NASA/JPL-Caltech — public domain (CC0). Code is MIT and open source,
-            built on gltf-transform, DRACO and jSquash. Optimization happens in code; nothing here is hand-tuned per
-            model.
+            Optimization happens in code; nothing here is hand-tuned per model. Slipstream is MIT and open source. Demo
+            model: Perseverance rover, NASA/JPL-Caltech — public domain (CC0).
           </p>
         </div>
       </section>
@@ -70,6 +133,27 @@ import { Optimizer } from '../island/Optimizer';
     </footer>
   </div>
 </Base>
+
+<script>
+  // Sections play their entrance once. Without this script, or with reduced
+  // motion, nothing is ever hidden.
+  if (!matchMedia('(prefers-reduced-motion: reduce)').matches) {
+    const enter = new IntersectionObserver(
+      (entries) => {
+        for (const { target, isIntersecting } of entries) {
+          if (!isIntersecting) continue;
+          target.classList.replace('is-waiting-in', 'is-in');
+          enter.unobserve(target);
+        }
+      },
+      { rootMargin: '0px 0px -15% 0px', threshold: 0.2 },
+    );
+    for (const el of document.querySelectorAll('[data-enter]')) {
+      el.classList.add('is-waiting-in');
+      enter.observe(el);
+    }
+  }
+</script>
 
 <style>
   .shell {
@@ -88,6 +172,7 @@ import { Optimizer } from '../island/Optimizer';
     row-gap: clamp(28px, 2.6vw, 66px);
     align-items: start;
     padding: clamp(72px, 7.5vw, 190px) var(--pad);
+    overflow-x: clip;
     color: var(--ss-text);
   }
   .fold-h {
@@ -105,13 +190,77 @@ import { Optimizer } from '../island/Optimizer';
     flex-direction: column;
     gap: 1em;
   }
-  .fold-steps {
-    gap: clamp(28px, 2.6vw, 66px);
+  /* The heading and the file stay put while the steps go by. */
+  .fold-pin {
+    position: sticky;
+    top: max(40px, calc(47.8vh - 16vw));
+    display: grid;
+    gap: clamp(24px, 4.4vh, 72px);
   }
   .fold-step {
+    --near: 1;
     display: flex;
     flex-direction: column;
-    gap: 0.5em;
+    justify-content: center;
+    gap: 0.6em;
+    min-height: 62vh;
+    opacity: calc(0.35 + 0.65 * var(--near));
+  }
+  .fold-step:last-child {
+    min-height: 74vh;
+  }
+  .fold .fold-fig {
+    margin-top: 0.35em;
+    font-family: var(--ss-font-display);
+    font-size: clamp(21px, 1.9vw, 48px);
+    font-weight: 700;
+    letter-spacing: -0.02em;
+    font-stretch: var(--ss-stretch-display);
+    font-variation-settings: 'wdth' 125;
+    opacity: 1;
+  }
+
+  /* ---- Entrances ---- */
+  @media screen {
+    .fold-h.is-waiting-in,
+    .parts.is-waiting-in:not(:focus-within) {
+      opacity: 0;
+    }
+  }
+  .fold-h.is-in {
+    animation: rise 0.9s var(--ease-out);
+  }
+  /* The test is read line by line, like a debugger stepping through it, and
+     signed at the assertion. */
+  .line {
+    display: block;
+    margin: 0 -1.6em;
+    padding: 0 1.6em;
+  }
+  .is-in .line {
+    animation: step-over 0.5s linear calc(var(--i) * 75ms) backwards;
+  }
+  .proof {
+    --sign: 1.45s;
+  }
+  .is-waiting-in :global(.sig) {
+    visibility: hidden;
+  }
+  .is-waiting-in :global(.sig-pen) {
+    animation-name: none;
+  }
+  @keyframes step-over {
+    0% {
+      color: var(--ss-text-faint);
+      background: transparent;
+    }
+    20% {
+      color: var(--ss-text);
+      background: var(--ss-surface-2);
+    }
+    100% {
+      background: transparent;
+    }
   }
   .fold-step-h {
     font-family: var(--ss-font-display);
@@ -120,6 +269,7 @@ import { Optimizer } from '../island/Optimizer';
     font-stretch: var(--ss-stretch-display);
     font-variation-settings: 'wdth' 125;
   }
+  .fold-step p,
   .fold-body p {
     max-width: 34em;
     font-size: clamp(17px, 1.3vw, 32px);
@@ -130,6 +280,132 @@ import { Optimizer } from '../island/Optimizer';
   .fold-body code {
     font-family: var(--ss-font-mono);
     font-size: 0.9em;
+  }
+  .fold a {
+    color: var(--ss-text);
+    text-underline-offset: 0.2em;
+  }
+  .fold a:hover {
+    opacity: 0.8;
+  }
+
+  /* The test, whole and as it is in the repo. */
+  .proof {
+    grid-column: 1 / -1;
+    min-width: 0;
+    margin: 0;
+    border-radius: var(--ss-radius-lg);
+    background: var(--ss-surface);
+    box-shadow: var(--ss-edge-lit);
+  }
+  .proof figcaption {
+    padding: 0.9em 1.4em;
+    border-bottom: 1px solid var(--ss-border);
+    font-size: clamp(15px, 1.08vw, 26px);
+    font-weight: 500;
+  }
+  .proof pre {
+    margin: 0;
+    padding: 1.4em 1.6em;
+    overflow-x: auto;
+    font-family: var(--ss-font-mono);
+    font-size: clamp(13px, 1vw, 24px);
+    line-height: 1.7;
+    color: var(--ss-text-muted);
+  }
+  .proof pre:focus-visible {
+    outline: 3px solid var(--ss-text);
+    outline-offset: -3px;
+    border-radius: var(--ss-radius-lg);
+  }
+  .proof code {
+    font: inherit;
+  }
+  .proof .is-key {
+    color: var(--ss-text);
+    font-weight: 600;
+  }
+  .proof .line {
+    transition: color 0.2s ease, background-color 0.2s ease;
+  }
+  .proof .line:hover {
+    color: var(--ss-text);
+    background: var(--ss-surface-2);
+  }
+  .proof .signed :global(.sig) {
+    bottom: -0.32em;
+    height: 0.5em;
+  }
+
+  .parts {
+    margin: 0 0 clamp(12px, 1.2vw, 30px);
+    padding: 0;
+    list-style: none;
+    font-size: clamp(17px, 1.3vw, 32px);
+  }
+  .parts li {
+    display: grid;
+    grid-template-columns: 10em 1fr auto;
+    gap: 1em;
+    align-items: baseline;
+    padding: 0.75em 0;
+    position: relative;
+  }
+  .parts li:first-child {
+    padding-top: 0;
+  }
+  .parts li::after {
+    content: '';
+    position: absolute;
+    inset: auto 0 0;
+    height: 1px;
+    background: var(--ss-border-strong);
+    transform-origin: 0 50%;
+  }
+  .parts a {
+    justify-self: start;
+    position: relative;
+    font-weight: 600;
+    transition: translate 0.45s var(--spring);
+  }
+  /* A dot of the mark points at the row in hand. */
+  .parts a::before {
+    content: '';
+    position: absolute;
+    left: -0.95em;
+    top: 0.5em;
+    width: 0.5em;
+    aspect-ratio: 1;
+    border-radius: 50%;
+    background: var(--ss-accent);
+    scale: 0;
+    transition: scale 0.45s var(--spring);
+  }
+  .parts li:hover a,
+  .parts a:focus-visible {
+    translate: 0.95em 0;
+    opacity: 1;
+  }
+  .parts li:hover a::before,
+  .parts a:focus-visible::before {
+    scale: 1;
+  }
+  .parts.is-in li {
+    animation: row-in 0.7s var(--ease-out) calc(var(--i) * 80ms) backwards;
+  }
+  .parts.is-in li::after {
+    animation: rule-in 0.9s var(--ease-out) calc(var(--i) * 80ms) backwards;
+  }
+  @keyframes row-in {
+    from {
+      opacity: 0;
+      translate: 0 0.6em;
+    }
+  }
+  @keyframes rule-in {
+    from {
+      transform: scaleX(0);
+    }
   }
 
   /* ---- Footer: a band like the cover's ---- */
@@ -154,6 +430,20 @@ import { Optimizer } from '../island/Optimizer';
   @media (max-width: 900px) {
     .fold {
       grid-template-columns: minmax(0, 1fr);
+    }
+    .fold-pin {
+      top: 0;
+      z-index: 1;
+      padding: 20px 0 16px;
+      background: var(--ss-bg);
+    }
+    .parts li {
+      grid-template-columns: 1fr auto;
+      gap: 0.2em 1em;
+    }
+    .parts li span {
+      grid-row: 2;
+      grid-column: 1 / -1;
     }
   }
 </style>

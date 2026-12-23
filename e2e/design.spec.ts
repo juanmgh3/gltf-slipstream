@@ -5,6 +5,7 @@
 // not just `camera-change`), the masked-out left half still orbits, both
 // model-viewers reach `.loaded`, and the stage runs from the top of the page
 // down to the texture band.
+import { readFileSync } from 'node:fs';
 import { test, expect, type Locator, type Page } from '@playwright/test';
 import { denseGlb, linesGlb, piecesGlb, plainGlb } from '../test/fixtures/generate';
 
@@ -476,6 +477,171 @@ async function coverRects(page: Page) {
 
 const overlaps = (a: Rect, b: Rect) =>
   a.left < b.right - 0.5 && b.left < a.right - 0.5 && a.top < b.bottom - 0.5 && b.top < a.bottom - 0.5;
+
+test.describe('sections', () => {
+  const size = (page: Page) => page.locator('[data-size]');
+  // Brings step `i` to the reading line; `end` leaves the first one still below it.
+  const read = (page: Page, i: number, block: 'center' | 'end' = 'center') =>
+    page
+      .locator('[data-file-step]')
+      .nth(i)
+      .evaluate((el, to) => el.scrollIntoView({ block: to, behavior: 'instant' }), block);
+
+  // What stands in each cell of the file, read from the canvas: a = amber, w = white, . = gone.
+  const cells = (page: Page) =>
+    page.locator('.file-dots canvas').evaluate((canvas: HTMLCanvasElement) => {
+      const ctx = canvas.getContext('2d')!;
+      const gap = canvas.width / 19; // 16 columns and a margin of 1.5 on each side
+      return Array.from({ length: 7 }, (_, row) =>
+        Array.from({ length: 16 }, (_, column) => {
+          const [r, , b, a] = ctx.getImageData((column + 1.78) * gap, (row + 1.78) * gap, 1, 1).data;
+          return a < 200 ? '.' : r - b > 100 ? 'a' : 'w';
+        }).join(''),
+      ).join('');
+    });
+
+  test('Scenario: the file sheds its weight — as the steps go by, and back', async ({ page }) => {
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await page.goto('/');
+    await read(page, 0, 'end');
+    await expect(size(page)).toHaveText('11.1');
+    await read(page, 0);
+    await expect(size(page)).toHaveText('9.9');
+    await read(page, 1);
+    await expect(size(page)).toHaveText('2.9');
+    // The rest of the file still waits in its own place, at the end.
+    await expect.poll(async () => (await cells(page)).replaceAll('.', '').replace(/^a+/, '')).toBe('ww');
+    await read(page, 2);
+    // 2.9 MB at 0.1 MB a dot, packed from the first cell on.
+    await expect.poll(() => cells(page)).toBe('a'.repeat(29) + '.'.repeat(83));
+    await expect(size(page)).toHaveText('2.9');
+    await read(page, 0, 'end');
+    await expect(size(page)).toHaveText('11.1');
+  });
+
+  test('Scenario: the file sheds its weight — with no movement when motion is reduced', async ({ page }) => {
+    await page.emulateMedia({ reducedMotion: 'reduce' });
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await page.goto('/');
+    await expect(page.getByTestId('file-input')).toBeEnabled();
+    await expect(page.locator('[data-enter]')).toHaveCount(5);
+    const hidden = await page
+      .locator('[data-enter]')
+      .evaluateAll((all) => all.filter((el) => getComputedStyle(el).opacity !== '1').length);
+    expect(hidden).toBe(0);
+    await read(page, 2);
+    // Every state is final: the figure never passes through another one.
+    const seen = await size(page).evaluate(async (el) => {
+      const values = new Set<string>();
+      for (let i = 0; i < 40; i++) {
+        values.add(el.textContent!);
+        await new Promise(requestAnimationFrame);
+      }
+      return [...values];
+    });
+    expect(seen.filter((value) => !['0.0', '11.1', '2.9'].includes(value))).toEqual([]);
+    expect(seen.at(-1)).toBe('2.9');
+  });
+
+  test('Scenario: the shown test is the real one — line by line', async ({ page }) => {
+    const source = readFileSync('e2e/load-path.spec.ts', 'utf8').replaceAll('\r', '');
+    const start = source.indexOf("test('privacy: loading a model");
+    const real = source.slice(start, source.indexOf('\n});\n', start) + 4);
+    expect(real).toContain('expect(offenders).toEqual([])');
+    await page.goto('/');
+    expect((await page.locator('.proof code').textContent())!.trimEnd()).toBe(real);
+  });
+
+  test('the credits name the versions that are installed', async ({ page }) => {
+    await page.goto('/');
+    const installed = ['@gltf-transform/core', 'draco3d', '@jsquash/webp', 'comlink', '@google/model-viewer'].map(
+      (name) => (JSON.parse(readFileSync(`node_modules/${name}/package.json`, 'utf8')) as { version: string }).version,
+    );
+    await expect(page.locator('.parts code')).toHaveText(installed);
+  });
+
+  test('coming back to the file finds it counting, not already done in one jump', async ({ page }) => {
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await page.goto('/');
+    await read(page, 0);
+    await expect(size(page)).toHaveText('9.9');
+    await page.locator('footer').evaluate((el) => el.scrollIntoView({ behavior: 'instant' }));
+    await page.waitForTimeout(1500);
+    const seen = page.evaluate(async () => {
+      const label = document.querySelector('[data-size]')!;
+      const values = new Set<string>();
+      for (const start = performance.now(); performance.now() - start < 2500; ) {
+        values.add(label.textContent!);
+        await new Promise(requestAnimationFrame);
+      }
+      return [...values];
+    });
+    await read(page, 2);
+    const values = await seen;
+    expect(values.at(-1)).toBe('2.9');
+    expect(values.length).toBeGreaterThan(6);
+  });
+
+  test('the file rests when nothing moves, and does not follow scrolls that are not its own', async ({ page }) => {
+    await page.addInitScript(() => {
+      const w = window as unknown as { __raf: number; __read: number };
+      w.__raf = w.__read = 0;
+      const raf = window.requestAnimationFrame.bind(window);
+      window.requestAnimationFrame = (cb) => {
+        w.__raf += 1;
+        return raf(cb);
+      };
+      const rect = Element.prototype.getBoundingClientRect;
+      Element.prototype.getBoundingClientRect = function (this: Element) {
+        if (this.hasAttribute('data-file-step')) w.__read += 1;
+        return rect.call(this);
+      };
+    });
+    const count = (key: '__raf' | '__read') => page.evaluate((k) => (window as unknown as Record<string, number>)[k], key);
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await page.goto('/');
+    await read(page, 2);
+    await expect.poll(() => cells(page)).toBe('a'.repeat(29) + '.'.repeat(83));
+    const grid = (await page.locator('.file-dots').boundingBox())!;
+    await page.mouse.move(grid.x + 60, grid.y + 20);
+    await page.waitForTimeout(1200);
+    const before = await count('__raf');
+    await page.waitForTimeout(600);
+    expect((await count('__raf')) - before).toBeLessThanOrEqual(2);
+
+    await page.locator('footer').scrollIntoViewIfNeeded();
+    await page.waitForTimeout(300);
+    const read0 = await count('__read');
+    for (const by of [-40, 40, -40, 40]) {
+      await page.mouse.wheel(0, by);
+      await page.waitForTimeout(60);
+    }
+    expect((await count('__read')) - read0).toBe(0);
+  });
+
+  test('what waits for its entrance prints, and shows to whoever tabs into it', async ({ page }) => {
+    await page.goto('/');
+    const heading = page.getByRole('heading', { name: 'Honest machinery.' });
+    const list = page.locator('.parts');
+    await expect(heading).toHaveCSS('opacity', '0');
+    await page.emulateMedia({ media: 'print' });
+    await expect(heading).toHaveCSS('opacity', '1');
+    await expect(list).toHaveCSS('opacity', '1');
+    await page.emulateMedia({ media: 'screen' });
+    await expect(list).toHaveCSS('opacity', '0');
+    await list.getByRole('link').first().evaluate((el) => (el as HTMLElement).focus({ preventScroll: true }));
+    await expect(list).toHaveCSS('opacity', '1');
+  });
+
+  test('a heading that waits for its entrance is announced, and shows on arrival', async ({ page }) => {
+    await page.goto('/');
+    const heading = page.getByRole('heading', { name: 'Honest machinery.' });
+    await expect(heading).toHaveCSS('opacity', '0');
+    await heading.scrollIntoViewIfNeeded();
+    await page.mouse.wheel(0, 400);
+    await expect(heading).toHaveCSS('opacity', '1');
+  });
+});
 
 test.describe('cover', () => {
   for (const viewport of [

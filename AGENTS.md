@@ -35,10 +35,15 @@ src/optimizer/    framework-agnostic core (pure TS over gltf-transform Documents
   defaults.ts       per-role WebP plans, presets, DRACO options, planForTexture()
   textures.ts       decode → Lanczos3 downscale → WebP encode (jSquash)
   optimize.ts       pipeline: textures → weld/dedup/prune (conservative) → gated DRACO
+  cloud.ts          points sampled over the model's surface, for the dots of the page
 src/worker/       Comlink worker exposing analyze/optimize/thumbnails; owns WebIO + wasm init
 src/island/       Preact island: cover with the particle mark, drop → automatic Balanced
                   run, result (numbers, presets, before/after stage, texture band and dialog)
+  swarm.ts          the dots: the mark, the model while it runs, the pieces of a texture
+  dotPainter.ts     one instanced WebGL2 draw per frame; no WebGL2 → the still mark
+  motion.ts         shared timing helpers, all of them no-ops with reduced motion
 src/pages/        the single Astro page; layout in src/layouts/
+src/components/   the demo file drawn as dots; its weights are checked by e2e/demo.spec.ts
 slipstream-brand-kit/  design tokens + fonts + logos (source of truth for all styling)
 test/             vitest: unit tests + in-memory NodeIO fixtures (no committed binaries)
 e2e/              Playwright: full flows in a real browser, network privacy assertions
