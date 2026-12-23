@@ -6,6 +6,7 @@
 
 import type { ComponentChildren } from 'preact';
 import { useEffect, useState } from 'preact/hooks';
+import { Signature } from './Signature';
 import iconDark from '../../slipstream-brand-kit/assets/logo/slipstream-icon-dark.svg?url';
 
 interface DropzoneProps {
@@ -39,9 +40,12 @@ export function Dropzone({ onFile, onDemo, onNear, fx, roverGone, busy, over, er
           {children ?? (
             <>
               <h1 class="cover-h1" tabIndex={-1}>
-                Lighter models.
+                <span class="rise">Lighter models.</span>
                 <br />
-                Same shape.
+                <span class="signed">
+                  <span class="rise">Same shape.</span>
+                  <Signature id="sig-cover" />
+                </span>
               </h1>
               <p class="cover-lede">
                 Drop a .glb anywhere on this page. It gets smaller right here in your browser and never leaves
@@ -86,8 +90,10 @@ export function Dropzone({ onFile, onDemo, onNear, fx, roverGone, busy, over, er
         disabled={busy || !ready}
         onClick={(e) => onDemo(e.currentTarget.querySelector('img')!)}
       >
+        <span class="cover-band-text">
+          No model at hand? <span class="cover-band-go">Take NASA’s Perseverance rover for a run.</span>
+        </span>
         <img class={`cover-rover${roverGone ? ' is-gone' : ''}`} src="/demo/perseverance.webp" alt="" width="800" height="625" />
-        <span class="cover-band-text">No model at hand? Take NASA’s Perseverance rover for a run.</span>
       </button>
     </>
   );

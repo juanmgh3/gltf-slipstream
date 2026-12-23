@@ -373,6 +373,8 @@ test.describe('first run', () => {
     await expect(column.getByRole('status')).toHaveText(
       /^(Re-encoding textures, \d+ of 1|Compressing geometry|Writing the file)$/,
     );
+    // The status is there at once: only the idle cover makes an entrance.
+    await expect(column.getByRole('status')).toHaveCSS('animation-name', 'none');
 
     await expect(page.getByRole('region', { name: /results/i })).toBeVisible({ timeout: 30_000 });
     const filled = await page.evaluate(() => (window as unknown as { __filled: number[] }).__filled);
@@ -513,6 +515,75 @@ test.describe('cover', () => {
           expect(overlaps(line, other), `${name} overlaps the text`).toBe(false);
         }
       }
+    });
+  }
+
+  // The share of amber pixels in a piece of the page.
+  async function amberShare(page: Page, clip: { x: number; y: number; width: number; height: number }) {
+    const shot = (await page.screenshot({ clip })).toString('base64');
+    return page.evaluate(async (png) => {
+      const image = await createImageBitmap(await (await fetch(`data:image/png;base64,${png}`)).blob());
+      const ctx = new OffscreenCanvas(image.width, image.height).getContext('2d')!;
+      ctx.drawImage(image, 0, 0);
+      const { data } = ctx.getImageData(0, 0, image.width, image.height);
+      let amber = 0;
+      for (let i = 0; i < data.length; i += 4) if (data[i] - data[i + 2] > 100) amber++;
+      return amber / (data.length / 4);
+    }, shot);
+  }
+
+  // How much of the stroke is still to be written: 1 = nothing yet, 0 = all of it.
+  const unwritten = (page: Page) =>
+    page.locator('#sig-cover .sig-pen').evaluate((pen) => parseFloat(getComputedStyle(pen).strokeDashoffset));
+
+  test('Scenario: the promise is signed — the stroke ends fully drawn under "Same shape."', async ({ page }) => {
+    await page.goto('/');
+    await expect.poll(() => unwritten(page)).toBe(0);
+    const words = (await page.getByText('Same shape.', { exact: true }).boundingBox())!;
+    const stroke = (await page.locator('.cover-h1 .sig').boundingBox())!;
+    expect(Math.abs(stroke.x - words.x)).toBeLessThan(words.width * 0.05);
+    expect(stroke.width / words.width).toBeCloseTo(1, 1);
+    // Below the middle of the line: under the words, not through them.
+    expect(stroke.y).toBeGreaterThan(words.y + words.height * 0.6);
+    // Painted from end to end, not only laid out.
+    for (const part of [0, 0.45, 0.9]) {
+      const clip = { x: stroke.x + stroke.width * part, y: stroke.y, width: stroke.width * 0.1, height: stroke.height };
+      expect(await amberShare(page, clip), `at ${part}`).toBeGreaterThan(0.05);
+    }
+  });
+
+  test('Scenario: the promise is signed — it is there from the start with reduced motion', async ({ page }) => {
+    await page.emulateMedia({ reducedMotion: 'reduce' });
+    await page.goto('/');
+    await page.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+    expect(await unwritten(page)).toBe(0);
+  });
+
+  for (const viewport of [
+    { width: 400, height: 860 },
+    { width: 1440, height: 900 },
+    { width: 2560, height: 1254 },
+  ]) {
+    test(`Scenario: rover clear of the button — at ${viewport.width}px`, async ({ page }) => {
+      await page.emulateMedia({ reducedMotion: 'reduce' }); // measured where it parks, not on its way in
+      await page.setViewportSize(viewport);
+      await page.goto('/');
+      const rover = (await page.getByTestId('demo-button').locator('img').boundingBox())!;
+      const button = (await page.getByText('Open a model', { exact: true }).boundingBox())!;
+      expect(rover.width).toBeGreaterThan(140);
+      expect(rover.x).toBeGreaterThanOrEqual(button.x + button.width);
+      // It stands taller than its band, and all of it starts the demo.
+      const hits = await page.evaluate(
+        ({ x, y, width, height }) =>
+          [0.05, 0.3, 0.6, 0.95].map((part) => {
+            const [top] = document
+              .elementsFromPoint(x + width / 2, y + height * part)
+              .filter((el) => el.localName !== 'astro-dev-toolbar'); // only there on the dev server
+            return Boolean(top?.closest('[data-testid="demo-button"]'));
+          }),
+        rover,
+      );
+      expect(hits).toEqual([true, true, true, true]);
     });
   }
 

@@ -74,8 +74,6 @@
   top: -61.43%;
   width: 135.23%;
   max-width: none;
-}
-.cover-mark-static {
   /* The dots normally get here first; the plain mark only stands in for them. */
   animation: stand-in 0.4s ease 1.4s backwards;
 }
@@ -100,6 +98,11 @@
   /* The right padding reserves the mark's column, so on narrow desktops the
      sentence wraps before it reaches the swarm. */
   padding: 0 calc(3vw + min(48vw, 94vh)) 0 clamp(20px, 3.4vw, 88px);
+  /* The rover stands into this column from the band below. */
+  pointer-events: none;
+}
+.cover-text > * {
+  pointer-events: auto;
 }
 .cover-h1 {
   font-family: var(--ss-font-display);
@@ -109,6 +112,42 @@
   font-weight: 750;
   font-stretch: var(--ss-stretch-display);
   font-variation-settings: 'wdth' 125;
+}
+/* ---- The cover comes in once: headline, sentence, button, band, and last the
+   pen under the promise. ---- */
+.cover-h1 {
+  --sign: 0.85s;
+}
+.cover-h1 .signed .rise {
+  --wait: 0.09s;
+}
+.cover-lede:not([role]),
+.cover-open,
+.cover-band-text {
+  animation: come-in 0.7s var(--ease-out) backwards;
+}
+.cover-lede:not([role]) {
+  animation-delay: 0.26s;
+}
+.cover-open {
+  animation-delay: 0.34s;
+}
+.cover-band-text {
+  animation-delay: 0.42s;
+}
+.cover-rover {
+  animation: drive-in 1.3s var(--ease-out) 0.3s backwards;
+}
+@keyframes come-in {
+  from {
+    opacity: 0;
+  }
+}
+@keyframes drive-in {
+  from {
+    opacity: 0;
+    translate: 22% 0;
+  }
 }
 /* The words lose weight as the file does. */
 .is-lightening {
@@ -191,8 +230,14 @@
   padding: clamp(16px, 1.6vw, 40px) clamp(20px, 3.4vw, 88px);
   cursor: pointer;
 }
-.cover-band:hover .cover-band-text {
-  opacity: 0.8;
+.cover-band-go {
+  display: block;
+  text-decoration: underline;
+  text-decoration-thickness: 1px;
+  text-underline-offset: 0.25em;
+}
+.cover-band:hover .cover-band-go {
+  text-decoration-thickness: 2px;
 }
 .cover-band:focus-visible {
   outline: 3px solid var(--ss-text);
@@ -202,9 +247,9 @@
   cursor: progress;
 }
 .cover-rover {
-  width: clamp(120px, min(19vw, 27vh), 480px);
+  width: clamp(150px, min(23vw, 33vh), 580px);
   height: auto;
-  margin: max(-10.5vw, -14vh) 0 -0.6vw;
+  margin: -15vh 0 -0.6vw;
   transform-origin: 50% 90%;
   transition: scale 0.5s var(--spring), rotate 0.5s var(--spring), opacity 0.25s ease;
 }
@@ -219,7 +264,8 @@
   opacity: 0;
 }
 .cover-band-text {
-  font-size: clamp(18px, 1.6vw, 40px);
+  font-size: clamp(17px, 1.6vw, 40px);
+  line-height: 1.35;
   font-weight: 600;
   font-stretch: var(--ss-stretch-display);
   font-variation-settings: 'wdth' 125;
@@ -238,9 +284,9 @@
     margin: 0 2%;
   }
   .cover-rover {
-    align-self: flex-start;
-    width: 150px;
-    margin-top: -62px;
+    flex: none;
+    width: 168px;
+    margin: -76px -14px -8px auto;
   }
 }
 

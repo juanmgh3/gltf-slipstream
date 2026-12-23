@@ -85,9 +85,55 @@ textarea {
   color: var(--ss-accent-ink);
 }
 
-/* ---- Motion ---- */
+/* ---- Motion shared by the cover and the sections ---- */
 :root {
+  --ease-out: cubic-bezier(0.22, 1, 0.36, 1);
   --spring: linear(0, 0.36 10%, 0.79 22%, 1.02 34%, 1.07 44%, 1.03 60%, 0.995 78%, 1);
+}
+/* A line of display type comes up from behind its own baseline. The clip and
+   the shift run together, so the edge stays still while the text moves. */
+.rise {
+  display: inline-block;
+  animation: rise 0.9s var(--ease-out) var(--wait, 0s) backwards;
+}
+@keyframes rise {
+  from {
+    translate: 0 115%;
+    clip-path: inset(-10% -5% 100% -5%);
+  }
+  to {
+    translate: 0 0;
+    clip-path: inset(-10% -5% -15% -5%);
+  }
+}
+.signed {
+  position: relative;
+  display: inline-block;
+}
+.sig {
+  position: absolute;
+  left: -0.03em;
+  bottom: -0.2em;
+  width: 103%;
+  max-width: none;
+  height: 0.28em;
+  overflow: visible;
+  fill: var(--ss-accent);
+}
+.sig mask {
+  mask-type: alpha;
+}
+.sig-pen {
+  fill: none;
+  stroke: var(--ss-text);
+  stroke-width: 22;
+  stroke-dasharray: 1;
+  animation: sig-write 0.75s cubic-bezier(0.5, 0.05, 0.25, 1) var(--sign, 0s) backwards;
+}
+@keyframes sig-write {
+  from {
+    stroke-dashoffset: 1;
+  }
 }
 
 @media (prefers-reduced-motion: reduce) {
