@@ -6,7 +6,7 @@
 // model-viewers reach `.loaded`, and the stage runs from the top of the page
 // down to the texture band.
 import { test, expect, type Locator, type Page } from '@playwright/test';
-import { denseGlb, plainGlb } from '../test/fixtures/generate';
+import { denseGlb, linesGlb, piecesGlb, plainGlb } from '../test/fixtures/generate';
 
 async function optimizeDense(page: Page) {
   await page.goto('/');
@@ -20,6 +20,20 @@ async function optimizeDense(page: Page) {
   await expect(page.getByRole('region', { name: /results/i })).toBeVisible({ timeout: 30_000 });
 }
 
+async function openModel(page: Page, name: string, bytes: Uint8Array) {
+  const input = page.getByTestId('file-input');
+  await expect(input).toBeEnabled();
+  await input.setInputFiles({ name, mimeType: 'model/gltf-binary', buffer: Buffer.from(bytes) });
+  const results = page.getByRole('region', { name: /results/i });
+  await expect(results).toHaveAttribute('aria-busy', 'false', { timeout: 30_000 });
+}
+
+// The dots leave and the divider sweeps in once both models are ready.
+async function stageOpen(page: Page) {
+  await waitBothLoaded(page);
+  await expect(page.getByTestId('compare')).not.toHaveClass(/is-waiting/);
+}
+
 async function waitBothLoaded(page: Page) {
   await page.waitForFunction(
     () => {
@@ -30,6 +44,19 @@ async function waitBothLoaded(page: Page) {
     { timeout: 30_000 },
   );
 }
+
+interface Painted {
+  model: { materials: { emissiveFactor: number[]; pbrMetallicRoughness: { baseColorFactor: number[] } }[] };
+}
+
+// Which materials glow amber, by place in the list: [original, optimized].
+const amberPieces = (page: Page) =>
+  page.evaluate(() =>
+    ['cv-original', 'cv-optimized'].map((id) => {
+      const viewer = document.querySelector(`[data-testid="${id}"]`) as unknown as Painted;
+      return viewer.model.materials.flatMap(({ emissiveFactor: [r, , b] }, i) => (r - b > 0.2 ? [i] : []));
+    }),
+  );
 
 test.describe('compare stage', () => {
   test('both viewers load and the stage runs from the top of the page to the texture band', async ({ page }) => {
@@ -119,7 +146,7 @@ test.describe('compare stage', () => {
 
   test('dragging the divider moves --wipe and aria-valuenow together', async ({ page }) => {
     await optimizeDense(page);
-    await waitBothLoaded(page);
+    await stageOpen(page);
 
     const stage = page.getByTestId('compare');
     const handle = page.getByTestId('cv-handle');
@@ -127,10 +154,8 @@ test.describe('compare stage', () => {
     const readWipe = () =>
       stage.evaluate((el) => parseFloat(getComputedStyle(el).getPropertyValue('--wipe')));
 
-    const initialWipe = await readWipe();
-    const initialValueNow = await handle.getAttribute('aria-valuenow');
-    expect(initialValueNow).toBe('50');
-    expect(initialWipe).toBeCloseTo(50, 0);
+    expect(await handle.getAttribute('aria-valuenow')).toBe('50');
+    await expect.poll(readWipe).toBeCloseTo(50, 1);
 
     // hover() waits for the handle to be actionable and scrolls it into view —
     // hand-rolled viewport coordinates raced against late layout shifts under
@@ -145,15 +170,77 @@ test.describe('compare stage', () => {
     await page.mouse.up();
 
     const draggedValueNow = Number(await handle.getAttribute('aria-valuenow'));
-    const draggedWipe = await readWipe();
     expect(draggedValueNow).toBeLessThan(45); // moved left, away from the 50 default
-    expect(draggedWipe).toBeCloseTo(draggedValueNow, 0); // the two stay in lockstep
+    await expect.poll(readWipe).toBeCloseTo(draggedValueNow, 0); // the line lands where the slider says
 
     // Keyboard support: arrow keys nudge by STEP, clamped [5, 95].
     await handle.focus();
     await page.keyboard.press('ArrowRight');
     const afterArrow = Number(await handle.getAttribute('aria-valuenow'));
     expect(afterArrow).toBe(draggedValueNow + 2);
+  });
+
+  test('Scenario: a texture lights its pieces — on both sides, and only while it is focused', async ({ page }) => {
+    await page.goto('/');
+    await openModel(page, 'plain.glb', await plainGlb());
+    await stageOpen(page);
+    const paint = () =>
+      page.evaluate(() =>
+        ['cv-original', 'cv-optimized'].map((id) => {
+          const viewer = document.querySelector(`[data-testid="${id}"]`) as unknown as Painted;
+          return viewer.model.materials.map((m) => [...m.pbrMetallicRoughness.baseColorFactor, ...m.emissiveFactor]);
+        }),
+      );
+    const before = await paint();
+    const texture = page.getByTestId('band-texture').first();
+    await texture.focus();
+    await expect(texture).toHaveAttribute('aria-pressed', 'true');
+    // Amber: red stays well above blue.
+    await expect
+      .poll(async () => (await paint()).map((side) => side.some(([r, , b]) => r - b > 0.5)))
+      .toEqual([true, true]);
+    await texture.blur();
+    await expect(texture).toHaveAttribute('aria-pressed', 'false');
+    await expect.poll(paint).toEqual(before);
+  });
+
+  test('a tap lights a texture where taps do not focus buttons', async ({ page }) => {
+    await page.goto('/');
+    await openModel(page, 'pieces.glb', await piecesGlb(true));
+    await stageOpen(page);
+    await page.getByTestId('band-texture').evaluate((el) => (el as HTMLElement).click());
+    await expect.poll(() => amberPieces(page)).toEqual([[2], [1]]);
+  });
+
+  test('only the pieces that use the texture light up when the run merged materials', async ({ page }) => {
+    await page.goto('/');
+    await openModel(page, 'pieces.glb', await piecesGlb(true));
+    await stageOpen(page);
+    await page.getByTestId('band-texture').focus();
+    await expect.poll(() => amberPieces(page)).toEqual([[2], [1]]);
+
+    // Without names there is no telling which one it became: better none than the wrong one.
+    await page.goto('/');
+    await openModel(page, 'pieces.glb', await piecesGlb(false));
+    await stageOpen(page);
+    await page.getByTestId('band-texture').focus();
+    await expect.poll(async () => (await amberPieces(page))[0]).toEqual([2]);
+    expect((await amberPieces(page))[1]).toEqual([]);
+  });
+
+  test('the light stays on when a new run swaps the model under it', async ({ page }) => {
+    await page.goto('/');
+    await openModel(page, 'pieces.glb', await piecesGlb(true));
+    await stageOpen(page);
+    await page.getByRole('button', { name: 'Aggressive' }).focus();
+    await page.getByTestId('band-texture').hover();
+    await expect.poll(() => amberPieces(page)).toEqual([[2], [1]]);
+    const src = () => page.getByTestId('cv-optimized').evaluate((el) => (el as unknown as { src: string }).src);
+    const first = await src();
+    await page.keyboard.press('Enter');
+    await expect.poll(src).not.toBe(first);
+    await waitBothLoaded(page);
+    await expect.poll(() => amberPieces(page)).toEqual([[2], [1]]);
   });
 
   test('a side label hides when it would leave the stage', async ({ page }) => {
@@ -456,13 +543,101 @@ test.describe('cover', () => {
     });
     await page.goto('/');
     await expect(page.getByTestId('file-input')).toBeEnabled();
-    await expect(page.getByTestId('mark').locator('img')).toBeVisible();
+    await expect(page.getByTestId('mark').locator('img')).toHaveCSS('opacity', '1');
     await expect(page.locator('[data-testid="cover"] canvas')).toHaveCount(0);
     await page.waitForTimeout(300);
     const before = await page.evaluate(() => (window as unknown as { __raf: number }).__raf);
     await page.waitForTimeout(600);
     const after = await page.evaluate(() => (window as unknown as { __raf: number }).__raf);
     expect(after - before).toBe(0);
+  });
+
+  test('Scenario: no WebGL — the still mark shows and the run works', async ({ page }) => {
+    await page.addInitScript(() => {
+      const get = HTMLCanvasElement.prototype.getContext;
+      HTMLCanvasElement.prototype.getContext = function (this: HTMLCanvasElement, ...args: unknown[]) {
+        if (args[0] === 'webgl2' && this.classList.contains('cover-canvas')) return null;
+        return get.apply(this, args as Parameters<typeof get>);
+      } as typeof get;
+    });
+    await page.goto('/');
+    await expect(page.getByTestId('file-input')).toBeEnabled();
+    await page.waitForTimeout(500);
+    await expect(page.getByTestId('mark').locator('img')).toHaveCSS('opacity', '1');
+    await expect(page.locator('[data-testid="cover"] canvas')).toHaveCount(0);
+    await openModel(page, 'plain.glb', await plainGlb());
+    await stageOpen(page);
+  });
+
+  test('Scenario: nothing to sample — the dots leave when a model has no surface', async ({ page }) => {
+    await page.addInitScript(() => {
+      const w = window as unknown as { __drawn: number };
+      w.__drawn = 0;
+      const draw = WebGL2RenderingContext.prototype.drawArraysInstanced;
+      WebGL2RenderingContext.prototype.drawArraysInstanced = function (this: WebGL2RenderingContext, ...args) {
+        if ((this.canvas as HTMLCanvasElement).classList?.contains('cover-canvas')) w.__drawn += 1;
+        return draw.apply(this, args);
+      };
+    });
+    const drawnIn = (ms: number) =>
+      page.evaluate(async (wait) => {
+        const w = window as unknown as { __drawn: number };
+        const before = w.__drawn;
+        await new Promise((resolve) => setTimeout(resolve, wait));
+        return w.__drawn - before;
+      }, ms);
+    await page.goto('/');
+    await expect.poll(() => drawnIn(300)).toBeGreaterThan(3);
+    await openModel(page, 'lines.glb', await linesGlb());
+    await expect.poll(() => drawnIn(500), { timeout: 15_000 }).toBe(0);
+  });
+
+  test('clicks on the result do not pile up and burst on the next cover', async ({ page }) => {
+    // The furthest any dot gets, in the canvas's own pixels.
+    await page.addInitScript(() => {
+      const w = window as unknown as { __reach: { left: number; top: number; right: number; bottom: number } };
+      w.__reach = { left: Infinity, top: Infinity, right: -Infinity, bottom: -Infinity };
+      const upload = WebGL2RenderingContext.prototype.bufferData as (...args: unknown[]) => void;
+      WebGL2RenderingContext.prototype.bufferData = function (this: WebGL2RenderingContext, ...args: unknown[]) {
+        const [, data, usage] = args;
+        if (usage === this.STREAM_DRAW && (this.canvas as HTMLCanvasElement).classList?.contains('cover-canvas')) {
+          const dots = data as Float32Array;
+          for (let i = 0; i < dots.length; i += 10) {
+            w.__reach.left = Math.min(w.__reach.left, dots[i]);
+            w.__reach.right = Math.max(w.__reach.right, dots[i]);
+            w.__reach.top = Math.min(w.__reach.top, dots[i + 1]);
+            w.__reach.bottom = Math.max(w.__reach.bottom, dots[i + 1]);
+          }
+        }
+        upload.apply(this, args);
+      } as typeof WebGL2RenderingContext.prototype.bufferData;
+    });
+    await page.goto('/');
+    await openModel(page, 'plain.glb', await plainGlb());
+    await stageOpen(page);
+    await page.waitForTimeout(1200); // the last dots have left
+    const stage = (await page.getByTestId('compare').boundingBox())!;
+    for (let i = 0; i < 12; i++) await page.mouse.click(stage.x + stage.width * 0.6, stage.y + stage.height * 0.5);
+    await page.mouse.move(4, 4);
+
+    await page.getByRole('button', { name: 'Open another model' }).focus();
+    await page.evaluate(() => {
+      (window as unknown as { __reach: object }).__reach = { left: Infinity, top: Infinity, right: -Infinity, bottom: -Infinity };
+    });
+    await page.keyboard.press('Enter');
+    await expect(page.getByTestId('mark')).toBeVisible();
+    await page.waitForTimeout(900);
+    const reach = await page.evaluate(
+      () => (window as unknown as { __reach: { left: number; top: number; right: number; bottom: number } }).__reach,
+    );
+    const canvas = (await page.locator('.cover-canvas').boundingBox())!;
+    const mark = (await page.getByTestId('mark').boundingBox())!;
+    const ROOM = 30; // the mark's own float
+    expect(reach.right).toBeGreaterThan(reach.left);
+    expect(reach.left).toBeGreaterThan(mark.x - canvas.x - ROOM);
+    expect(reach.top).toBeGreaterThan(mark.y - canvas.y - ROOM);
+    expect(reach.right).toBeLessThan(mark.x - canvas.x + mark.width + ROOM);
+    expect(reach.bottom).toBeLessThan(mark.y - canvas.y + mark.height + ROOM);
   });
 
   test('the swarm runs when motion is allowed', async ({ page }) => {

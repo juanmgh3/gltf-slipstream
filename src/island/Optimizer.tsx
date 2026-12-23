@@ -6,11 +6,14 @@
 
 import * as Comlink from 'comlink';
 import { useEffect, useRef, useState } from 'preact/hooks';
+import iconDark from '../../slipstream-brand-kit/assets/logo/slipstream-icon-dark.svg?url';
+import iconLight from '../../slipstream-brand-kit/assets/logo/slipstream-icon-light.svg?url';
 import lettering from '../../slipstream-brand-kit/assets/logo/slipstream-lettering-dark.svg?url';
 import type {
   ModelReport,
   OptimizeResult,
   OptimizeSettings,
+  PointCloud,
   Progress,
   QualityPreset,
   TextureOverride,
@@ -18,7 +21,9 @@ import type {
 import { validateModelInput } from '../optimizer/validate';
 import { dotMeter } from './dots';
 import { Dropzone } from './Dropzone';
+import { still } from './motion';
 import { bandTextures, Dots, Results } from './Results';
+import { mountSwarm, type Swarm } from './swarm';
 import { TextureList } from './TextureList';
 import { createOptimizerClient, type OptimizerClient } from './workerClient';
 import './optimizer.css';
@@ -27,6 +32,7 @@ interface Model {
   seq: number;
   file: File;
   report: ModelReport;
+  cloud: PointCloud;
 }
 
 export interface Run {
@@ -49,6 +55,9 @@ type OptimizerState =
       progress: Progress | null;
       runError?: string;
     };
+
+// The viewers open here, so the dots arrive already facing the same way.
+export const FIRST_VIEW = { theta: (35 * Math.PI) / 180, phi: (75 * Math.PI) / 180 };
 
 const IDLE: OptimizerState = { phase: 'idle', busy: false };
 const FIRST_RUN: OptimizeSettings = { preset: 'balanced', overrides: {} };
@@ -107,6 +116,11 @@ export function Optimizer() {
   const thumbsRef = useRef(thumbs);
   const thumbClient = useRef<OptimizerClient>();
   const [over, setOver] = useState(false);
+  const [fx, setFx] = useState(false);
+  const [roverGone, setRoverGone] = useState(false);
+  const canvasRef = useRef<HTMLCanvasElement>(null);
+  const swarm = useRef<Swarm>();
+  const from = useRef<{ image?: HTMLImageElement; x: number; y: number }>({ x: 0, y: 0 });
   // The window listeners are bound once; they read the latest state and
   // handler through these refs.
   const stateRef = useRef(state);
@@ -128,12 +142,16 @@ export function Optimizer() {
       setOver(true);
     };
     const hover = (e: DragEvent) => {
-      if (hasFile(e)) e.preventDefault();
+      if (!hasFile(e)) return;
+      e.preventDefault();
+      swarm.current?.carry({ x: e.clientX, y: e.clientY });
     };
     const leave = (e: DragEvent) => {
       if (!hasFile(e)) return;
       depth = Math.max(0, depth - 1);
-      if (depth === 0) setOver(false);
+      if (depth > 0) return;
+      setOver(false);
+      swarm.current?.carry(null);
     };
     // Only reading a file ignores a drop; a drop during a run cancels it.
     const drop = (e: DragEvent) => {
@@ -141,10 +159,11 @@ export function Optimizer() {
       e.preventDefault();
       depth = 0;
       setOver(false);
+      swarm.current?.carry(null);
       const file = e.dataTransfer?.files[0];
       const current = stateRef.current;
       const reading = current.phase === 'idle' && current.busy;
-      if (file && !reading) void fileRef.current(file);
+      if (file && !reading) void fileRef.current(file, { x: e.clientX, y: e.clientY });
     };
     window.addEventListener('dragenter', enter);
     window.addEventListener('dragover', hover);
@@ -161,6 +180,39 @@ export function Optimizer() {
   // Changing screens removes the control the user was on. Put focus on the new
   // headline, so keyboards and screen readers continue from there.
   const coverRef = useRef<HTMLDivElement>(null);
+  useEffect(() => setFx(!still()), []);
+  useEffect(() => {
+    if (!fx || !coverRef.current || !canvasRef.current) return;
+    const light = document.documentElement.dataset.theme === 'light';
+    const mounted = mountSwarm({
+      cover: coverRef.current,
+      canvas: canvasRef.current,
+      iconUrl: light ? iconLight : iconDark,
+      first: FIRST_VIEW,
+    });
+    if (!mounted) return setFx(false);
+    swarm.current = mounted;
+    return () => mounted.dispose();
+  }, [fx]);
+
+  const reading = state.phase === 'idle' && state.busy;
+  const resting = state.phase === 'idle' && !state.busy;
+  const formed = state.phase === 'idle' ? null : state.model;
+  const rerun = state.phase === 'result' && settingsKey(state.wanted) !== state.shown.key;
+  const fraction = state.phase === 'idle' ? 0 : state.phase === 'result' && !rerun ? 1 : runFraction(state.progress);
+  const rested = useRef(true);
+  useEffect(() => {
+    if (reading) swarm.current?.read(from.current);
+    if (resting && !rested.current) swarm.current?.rest();
+    if (resting) setRoverGone(false);
+    rested.current = resting;
+  }, [reading, resting]);
+  useEffect(() => {
+    if (formed) swarm.current?.form(formed.cloud);
+  }, [formed?.seq]);
+  useEffect(() => swarm.current?.sweep(rerun), [rerun]);
+  useEffect(() => swarm.current?.progress(fraction), [fraction]);
+
   const seenPhase = useRef(state.phase);
   useEffect(() => {
     if (seenPhase.current === state.phase) return;
@@ -210,8 +262,12 @@ export function Optimizer() {
     }
   }
 
-  async function handleFile(file: File) {
+  async function handleFile(file: File, at?: { x: number; y: number }) {
     dropModel();
+    if (at) {
+      from.current = at;
+      setRoverGone(false);
+    }
     setState({ phase: 'idle', busy: true });
     try {
       const buffer = await file.arrayBuffer();
@@ -222,11 +278,12 @@ export function Optimizer() {
       }
       // The buffer is transferred (not copied) to the worker; the File handle stays
       // here so every run and the original viewer can re-read the bytes.
-      const report = await getClient().api.analyze(Comlink.transfer(buffer, [buffer]), file.name);
+      const { report, cloud } = await getClient().api.analyze(Comlink.transfer(buffer, [buffer]), file.name);
       modelSeq.current += 1;
-      const model = { seq: modelSeq.current, file, report };
+      const model = { seq: modelSeq.current, file, report, cloud };
       setDraft({});
       setState({ phase: 'running', model, progress: null });
+      void import('@google/model-viewer');
       if (await startRun(model, FIRST_RUN)) void loadThumbnails(model);
     } catch {
       setState({
@@ -237,8 +294,11 @@ export function Optimizer() {
     }
   }
 
-  async function handleDemo() {
+  async function handleDemo(rover: HTMLImageElement) {
     dropModel();
+    const box = rover.getBoundingClientRect();
+    from.current = { image: rover, x: box.left + box.width / 2, y: box.top + box.height / 2 };
+    setRoverGone(true);
     setState({ phase: 'idle', busy: true });
     try {
       const response = await fetch(DEMO_URL);
@@ -368,6 +428,8 @@ export function Optimizer() {
         thumbs={thumbs}
         onPreset={(preset: QualityPreset) => choose({ preset, overrides: wanted.overrides })}
         onTextures={openTextures}
+        swarm={fx ? (swarm.current ?? null) : null}
+        cloud={model.cloud}
       />
     );
   } else {
@@ -375,7 +437,16 @@ export function Optimizer() {
     const total = run ? dotMeter(run.model.report.byteLength, run.model.report.byteLength).total : 0;
     screen = (
       <Dropzone
-        onFile={handleFile}
+        onFile={(file, input) => {
+          const box = input.nextElementSibling!.getBoundingClientRect();
+          void handleFile(file, { x: box.left + box.width / 2, y: box.top + box.height / 2 });
+        }}
+        fx={fx}
+        roverGone={roverGone && fx}
+        onNear={() => {
+          const box = coverRef.current?.querySelector('.cover-mark')?.getBoundingClientRect();
+          if (box) swarm.current?.pulse(box.left + box.width / 2, box.top + box.height / 2, 0.8);
+        }}
         onDemo={handleDemo}
         busy={state.phase === 'idle' && state.busy}
         over={over}
@@ -384,7 +455,9 @@ export function Optimizer() {
         {run && (
           <>
             <p class="rs-file">{run.model.report.fileName}</p>
-            <h1 class="cover-h1" tabIndex={-1}>Making it lighter.</h1>
+            <h1 class="cover-h1 is-lightening" tabIndex={-1} style={{ '--done': runFraction(run.progress) }}>
+              Making it lighter.
+            </h1>
             <p class="cover-lede" role="status">
               {phaseSentence(run.progress, run.model.report.textures.length)}
             </p>
@@ -398,6 +471,7 @@ export function Optimizer() {
   return (
     <>
       <div ref={coverRef} class={`cover${state.phase === 'result' ? ' is-result' : ''}`} data-testid="cover">
+        {fx && <canvas ref={canvasRef} class="cover-canvas" aria-hidden="true" />}
         <header class="cover-head">
           <img class="cover-lettering" src={lettering} alt="Slipstream" width="160" height="40" />
           {state.phase === 'result' ? (

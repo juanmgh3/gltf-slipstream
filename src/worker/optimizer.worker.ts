@@ -6,13 +6,14 @@
 
 import * as Comlink from 'comlink';
 import { analyzeDocument } from '../optimizer/analyze';
+import { sampleCloud } from '../optimizer/cloud';
 import { createWebIO } from '../optimizer/draco';
 import { optimizeModel } from '../optimizer/optimize';
 import { readModel } from '../optimizer/read';
-import type { ModelReport, OptimizeResult, OptimizeSettings, Progress } from '../optimizer/types';
+import type { ModelReport, OptimizeResult, OptimizeSettings, PointCloud, Progress } from '../optimizer/types';
 
 export interface OptimizerWorkerApi {
-  analyze(glb: ArrayBuffer, fileName: string): Promise<ModelReport>;
+  analyze(glb: ArrayBuffer, fileName: string): Promise<{ report: ModelReport; cloud: PointCloud }>;
   optimize(
     glb: ArrayBuffer,
     settings: OptimizeSettings,
@@ -32,7 +33,10 @@ const api: OptimizerWorkerApi = {
   async analyze(glb, fileName) {
     const io = await getIO();
     const doc = await readModel(io, new Uint8Array(glb));
-    return analyzeDocument(doc, { fileName, byteLength: glb.byteLength });
+    const report = analyzeDocument(doc, { fileName, byteLength: glb.byteLength });
+    const heaviest = [...report.textures].sort((a, b) => b.byteLength - a.byteLength).slice(0, 6);
+    const cloud = sampleCloud(doc, heaviest);
+    return Comlink.transfer({ report, cloud }, [cloud.points.buffer, ...Object.values(cloud.parts).map((p) => p.buffer)]);
   },
 
   async optimize(glb, settings, onProgress) {

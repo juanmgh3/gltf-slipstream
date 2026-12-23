@@ -5,15 +5,16 @@
 // take the text column's place.
 
 import type { ComponentChildren } from 'preact';
-import { useEffect, useRef, useState } from 'preact/hooks';
+import { useEffect, useState } from 'preact/hooks';
 import iconDark from '../../slipstream-brand-kit/assets/logo/slipstream-icon-dark.svg?url';
-import iconLight from '../../slipstream-brand-kit/assets/logo/slipstream-icon-light.svg?url';
-import { mountDropzoneParticles } from './dropzoneParticles';
 
 interface DropzoneProps {
-  onFile: (file: File) => void;
+  onFile: (file: File, from: HTMLElement) => void;
   /** Click-to-try: load the bundled demo model through the same path as a drop. */
-  onDemo: () => void;
+  onDemo: (rover: HTMLImageElement) => void;
+  onNear: () => void;
+  fx: boolean;
+  roverGone: boolean;
   /** True while a file is being read/analyzed — input is ignored meanwhile. */
   busy: boolean;
   /** A file is being dragged over the window. */
@@ -22,33 +23,16 @@ interface DropzoneProps {
   children?: ComponentChildren;
 }
 
-export function Dropzone({ onFile, onDemo, busy, over, error, children }: DropzoneProps) {
+export function Dropzone({ onFile, onDemo, onNear, fx, roverGone, busy, over, error, children }: DropzoneProps) {
   // The input is server-rendered disabled and only enabled once this effect runs
   // after hydration — a file picked before the change handler exists would be lost.
   const [ready, setReady] = useState(false);
   useEffect(() => setReady(true), []);
-  const zoneRef = useRef<HTMLDivElement>(null);
-  const canvasRef = useRef<HTMLCanvasElement>(null);
-  const markRef = useRef<HTMLDivElement>(null);
-
-  // SSR and reduced-motion render the static icon; the canvas swarm is a
-  // hydration upgrade. Icon variant follows the active theme (sampled colors:
-  // the dark icon's near-white dots would vanish on the light surface).
-  const [fx, setFx] = useState(false);
-  useEffect(() => {
-    setFx(!window.matchMedia('(prefers-reduced-motion: reduce)').matches);
-  }, []);
-  useEffect(() => {
-    if (!fx || !zoneRef.current || !canvasRef.current || !markRef.current) return;
-    const light = document.documentElement.dataset.theme === 'light';
-    return mountDropzoneParticles(zoneRef.current, canvasRef.current, markRef.current, light ? iconLight : iconDark);
-  }, [fx]);
 
   return (
     <>
-      <div ref={zoneRef} class={`cover-zone${over ? ' is-over' : ''}`}>
-        {fx && <canvas ref={canvasRef} class="cover-canvas" aria-hidden="true" />}
-        <div ref={markRef} class="cover-mark" data-testid="mark" aria-hidden="true">
+      <div class={`cover-zone${over ? ' is-over' : ''}`}>
+        <div class="cover-mark" data-testid="mark" aria-hidden="true">
           {!fx && <img class="cover-mark-static" src={iconDark} alt="" />}
         </div>
         <div class="cover-text" data-testid="cover-text">
@@ -73,11 +57,11 @@ export function Dropzone({ onFile, onDemo, busy, over, error, children }: Dropzo
                 onChange={(e) => {
                   const input = e.currentTarget;
                   const file = input.files?.[0];
-                  if (file && !busy) onFile(file);
+                  if (file && !busy) onFile(file, input);
                   input.value = ''; // re-picking the same file must fire change again
                 }}
               />
-              <label class="cover-open" for="file-input">
+              <label class="cover-open" for="file-input" onPointerEnter={onNear}>
                 Open a model
               </label>
               {busy && (
@@ -100,9 +84,9 @@ export function Dropzone({ onFile, onDemo, busy, over, error, children }: Dropzo
         type="button"
         data-testid="demo-button"
         disabled={busy || !ready}
-        onClick={onDemo}
+        onClick={(e) => onDemo(e.currentTarget.querySelector('img')!)}
       >
-        <img class="cover-rover" src="/demo/perseverance.webp" alt="" width="800" height="625" />
+        <img class={`cover-rover${roverGone ? ' is-gone' : ''}`} src="/demo/perseverance.webp" alt="" width="800" height="625" />
         <span class="cover-band-text">No model at hand? Take NASA’s Perseverance rover for a run.</span>
       </button>
     </>

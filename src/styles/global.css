@@ -85,11 +85,18 @@ textarea {
   color: var(--ss-accent-ink);
 }
 
+/* ---- Motion ---- */
+:root {
+  --spring: linear(0, 0.36 10%, 0.79 22%, 1.02 34%, 1.07 44%, 1.03 60%, 0.995 78%, 1);
+}
+
 @media (prefers-reduced-motion: reduce) {
   *,
   *::before,
   *::after {
     animation-duration: 0.01ms !important;
+    animation-delay: 0s !important;
+    transition-delay: 0s !important;
     animation-iteration-count: 1 !important;
     transition-duration: 0.01ms !important;
     scroll-behavior: auto !important;

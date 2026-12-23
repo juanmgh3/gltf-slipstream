@@ -3,7 +3,7 @@
 // the role/feature/pipeline tests actually mean something — but tiny and
 // deterministic (few-tri quads, 8x8 PNGs via a zlib encoder, zero new deps). Generated
 // in-memory on demand; nothing is written to disk or committed.
-import { Document, NodeIO, type Buffer as GBuffer, type Material } from '@gltf-transform/core';
+import { Document, NodeIO, Primitive, type Buffer as GBuffer, type Material } from '@gltf-transform/core';
 import { KHRTextureBasisu } from '@gltf-transform/extensions';
 import zlib from 'node:zlib';
 
@@ -228,6 +228,39 @@ export async function denseGlb(segments = 48, textureSize = 64): Promise<Uint8Ar
     .setIndices(doc.createAccessor().setType('SCALAR').setArray(index).setBuffer(buf))
     .setMaterial(material);
   doc.createScene('scene').addChild(doc.createNode('grid').setMesh(doc.createMesh('grid').addPrimitive(prim)));
+  return new NodeIO().writeBinary(doc);
+}
+
+/** Lines only: a valid model with no surface. */
+export async function linesGlb(): Promise<Uint8Array> {
+  const doc = new Document();
+  const buf = doc.createBuffer();
+  const prim = doc
+    .createPrimitive()
+    .setMode(Primitive.Mode.LINES)
+    .setAttribute('POSITION', doc.createAccessor().setType('VEC3').setArray(QUAD.position).setBuffer(buf))
+    .setMaterial(doc.createMaterial('wire'));
+  doc.createScene().addChild(doc.createNode().setMesh(doc.createMesh().addPrimitive(prim)));
+  return new NodeIO().writeBinary(doc);
+}
+
+/**
+ * Four pieces in a row, the third one textured. The first two materials are
+ * identical, so the run merges them and every later one moves up a place.
+ */
+export async function piecesGlb(named: boolean): Promise<Uint8Array> {
+  const doc = new Document();
+  const buf = doc.createBuffer();
+  const scene = doc.createScene();
+  const texture = doc.createTexture('paint').setImage(solidPNG(8, 200, 80, 80)).setMimeType('image/png');
+  for (const [i, name] of ['left', 'right', 'painted', 'other'].entries()) {
+    const material = doc.createMaterial(named ? name : '');
+    if (name === 'painted') material.setBaseColorTexture(texture);
+    if (name === 'other') material.setBaseColorFactor([0.2, 0.2, 0.8, 1]);
+    scene.addChild(
+      doc.createNode().setMesh(doc.createMesh().addPrimitive(quadPrim(doc, buf, material))).setTranslation([i * 1.2, 0, 0]),
+    );
+  }
   return new NodeIO().writeBinary(doc);
 }
 

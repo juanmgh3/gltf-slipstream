@@ -29,6 +29,17 @@ export interface ModelReport {
   // animation / skinning / morph-target scope-out
 }
 
+// The model as loose points in world space, for the swarm to draw.
+export interface PointCloud {
+  points: Float32Array; // x, y, z, nx, ny, nz per point
+  center: [number, number, number];
+  radius: number;
+  minY: number;
+  maxY: number;
+  parts: Record<string, Float32Array>; // by TextureInfo.id: points on the pieces that use it
+  materials: Record<string, { index: number; name: string }[]>; // by TextureInfo.id
+}
+
 export type QualityPreset = 'maximum' | 'balanced' | 'aggressive';
 
 export interface TextureOverride {

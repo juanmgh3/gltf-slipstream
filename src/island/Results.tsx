@@ -6,12 +6,15 @@
 // the full list. The optimized GLB downloads as a client-side blob — bytes
 // never leave the machine.
 
-import type { ModelReport, QualityPreset } from '../optimizer/types';
+import { useRef, useState } from 'preact/hooks';
+import type { ModelReport, PointCloud, QualityPreset } from '../optimizer/types';
 import { CompareViewer } from './CompareViewer';
 import { Controls } from './Controls';
 import { dotMeter, resultSentence } from './dots';
 import { formatBytes } from './format';
+import { COUNT_MS, pourInto, useGlide } from './motion';
 import type { Run } from './Optimizer';
+import type { Swarm } from './swarm';
 
 interface ResultsProps {
   file: File;
@@ -24,6 +27,8 @@ interface ResultsProps {
   thumbs: Record<string, string>; // object URLs by TextureInfo.id
   onPreset: (preset: QualityPreset) => void;
   onTextures: () => void;
+  swarm: Swarm | null;
+  cloud: PointCloud;
 }
 
 export function Results({
@@ -37,9 +42,14 @@ export function Results({
   thumbs,
   onPreset,
   onTextures,
+  swarm,
+  cloud,
 }: ResultsProps) {
+  const [lit, setLit] = useState<string | null>(null);
   const { inputByteLength, outputByteLength } = shown.result;
+  const now = useGlide(outputByteLength, swarm ? inputByteLength : outputByteLength, COUNT_MS);
   const meter = dotMeter(inputByteLength, outputByteLength);
+  const amberDots = now === outputByteLength ? meter.filled : Math.min(meter.total, dotMeter(inputByteLength, now).filled);
   const downloadName = `${report.fileName.replace(/\.(glb|gltf)$/i, '')}.optimized.glb`;
   const sentence = resultSentence(
     inputByteLength,
@@ -60,10 +70,14 @@ export function Results({
         data-preset={shown.settings.preset}
       >
         <p class="rs-file">{report.fileName}</p>
-        <h1 class={`cover-h1 rs-h1${dim}`} tabIndex={-1}>
+        <h1
+          class={`cover-h1 rs-h1${dim}`}
+          tabIndex={-1}
+          aria-label={`${formatBytes(inputByteLength)} in. ${formatBytes(outputByteLength)} out.`}
+        >
           {formatBytes(inputByteLength)} in.
           <br />
-          {formatBytes(outputByteLength)} out.
+          <span class={now === outputByteLength ? undefined : 'rs-counting'}>{formatBytes(now)} out.</span>
         </h1>
         {/* Sentence and phase share one cell, so swapping them never moves the
             layout. The status line is what screen readers get: the phase while
@@ -86,7 +100,7 @@ export function Results({
         <div class={`rs-meter${dim}`}>
           <Dots
             total={meter.total}
-            filled={meter.filled}
+            filled={amberDots}
             tone="result"
             label={`${meter.filled} of ${meter.total} dots remain, ${meter.unit} each`}
           />
@@ -98,13 +112,13 @@ export function Results({
             {runError}
           </p>
         )}
-        <a class="rs-download" href={shown.url} download={downloadName}>
+        <a class="rs-download" href={shown.url} download={downloadName} onClick={(e) => pourInto(e.currentTarget)}>
           Download {formatBytes(outputByteLength)}
         </a>
       </section>
-      <CompareViewer original={file} optimizedUrl={shown.url} />
+      <CompareViewer original={file} optimizedUrl={shown.url} swarm={swarm} lit={lit ? (cloud.materials[lit] ?? null) : null} />
       {report.textures.length > 0 && (
-        <TextureBand report={report} shown={shown} thumbs={thumbs} onTextures={onTextures} />
+        <TextureBand report={report} shown={shown} thumbs={thumbs} onTextures={onTextures} swarm={swarm} lit={lit} onLit={setLit} />
       )}
     </>
   );
@@ -115,6 +129,9 @@ interface TextureBandProps {
   shown: Run;
   thumbs: Record<string, string>;
   onTextures: () => void;
+  swarm: Swarm | null;
+  lit: string | null;
+  onLit: (id: string | null) => void;
 }
 
 // The six heaviest by original weight: the only ones the band draws.
@@ -123,7 +140,15 @@ export function bandTextures(report: ModelReport) {
 }
 
 // A kept or excluded texture shows the same weight twice: that is what happened.
-function TextureBand({ report, shown, thumbs, onTextures }: TextureBandProps) {
+function TextureBand({ report, shown, thumbs, onTextures, swarm, lit, onLit }: TextureBandProps) {
+  const show = (id: string) => (e: { currentTarget: HTMLElement }) => {
+    swarm?.light(id, e.currentTarget.querySelector('.rs-band-thumb')!.getBoundingClientRect());
+    onLit(id);
+  };
+  const hide = () => {
+    swarm?.light(null);
+    onLit(null);
+  };
   const heaviest = bandTextures(report);
   const count = report.textures.length;
   return (
@@ -132,7 +157,18 @@ function TextureBand({ report, shown, thumbs, onTextures }: TextureBandProps) {
         const name = texture.name || `texture ${texture.id}`;
         const after = shown.result.perTexture.find((entry) => entry.id === texture.id)?.after ?? texture.byteLength;
         return (
-          <div key={texture.id} class="rs-band-item" data-testid="band-texture">
+          <button
+            key={texture.id}
+            type="button"
+            class="rs-band-item"
+            data-testid="band-texture"
+            aria-pressed={lit === texture.id}
+            onClick={show(texture.id)}
+            onPointerMove={(e) => e.pointerType === 'mouse' && show(texture.id)(e)}
+            onPointerLeave={(e) => e.pointerType === 'mouse' && hide()}
+            onFocus={show(texture.id)}
+            onBlur={hide}
+          >
             {thumbs[texture.id] ? (
               <img class="rs-band-thumb" src={thumbs[texture.id]} alt={name} />
             ) : (
@@ -143,7 +179,7 @@ function TextureBand({ report, shown, thumbs, onTextures }: TextureBandProps) {
               <br />
               <span class="rs-band-was">from {formatBytes(texture.byteLength)}</span>
             </span>
-          </div>
+          </button>
         );
       })}
       <button type="button" class="rs-band-all" onClick={onTextures}>
@@ -162,6 +198,8 @@ interface DotsProps {
 }
 
 export function Dots({ total, filled, tone, label }: DotsProps) {
+  const peak = useRef(filled);
+  peak.current = Math.max(peak.current, filled);
   return (
     <div
       class={`dots dots-${tone}`}
@@ -171,7 +209,7 @@ export function Dots({ total, filled, tone, label }: DotsProps) {
       data-testid="dots"
     >
       {Array.from({ length: total }, (_, i) => (
-        <span key={i} class={i < filled ? 'dot is-on' : 'dot'} />
+        <span key={i} class={i < filled ? 'dot is-on' : i < peak.current ? 'dot is-off' : 'dot'} />
       ))}
     </div>
   );

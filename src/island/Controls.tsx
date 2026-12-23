@@ -17,7 +17,12 @@ interface ControlsProps {
 
 export function Controls({ preset, onPreset }: ControlsProps) {
   return (
-    <div class="presets" role="group" aria-label="Quality">
+    <div
+      class="presets"
+      role="group"
+      aria-label="Quality"
+      style={{ '--at': PRESETS.findIndex(([value]) => value === preset) }}
+    >
       {PRESETS.map(([value, name]) => (
         <button
           key={value}

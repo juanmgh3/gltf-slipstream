@@ -90,7 +90,7 @@ const readResult = (page: Page) =>
     const root = document.querySelector('[data-testid="results"]')!;
     const link = root.querySelector('a[download]')!;
     return {
-      headline: root.querySelector('h1')!.textContent,
+      headline: root.querySelector('h1')!.getAttribute('aria-label'),
       sentence: root.querySelector('[data-testid="rs-sentence"]')!.textContent,
       dots: root.querySelector('[role="img"]')!.getAttribute('aria-label'),
       href: link.getAttribute('href'),
@@ -337,6 +337,9 @@ test('Scenario: returning to a preset is instant', async ({ page }) => {
   await settled(page);
   const started = await runs(page);
   expect(started).toBe(2);
+  // The figure counts down on screen and lands on the size the heading announces.
+  const h1 = results(page).getByRole('heading', { level: 1 });
+  await expect.poll(async () => (await h1.innerText()).replace(/\s+/g, ' ')).toBe(await h1.getAttribute('aria-label'));
 
   await results(page).getByRole('button', { name: 'Balanced' }).click();
   await expect(results(page)).toHaveAttribute('aria-busy', 'false');

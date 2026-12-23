@@ -17,9 +17,17 @@
   --thumb: clamp(52px, 4.4vw, 112px);
 }
 
+.cover-canvas {
+  position: absolute;
+  inset: 0;
+  z-index: 4;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+}
 .cover-head {
   position: relative;
-  z-index: 4;
+  z-index: 6;
   pointer-events: none;
   display: flex;
   align-items: center;
@@ -43,23 +51,11 @@
   opacity: 0.8;
 }
 
-/* Between header and band: the canvas covers all of it, plus a strip under the
-   header, so floating or pushed dots are never clipped; the mark box alone
-   decides where the ink is drawn. */
 .cover-zone {
   position: relative;
   flex: 1;
   display: flex;
   flex-direction: column;
-}
-.cover-canvas {
-  --above: 32px;
-  position: absolute;
-  inset: calc(-1 * var(--above)) 0 0;
-  width: 100%;
-  height: calc(100% + var(--above));
-  pointer-events: none;
-  transition: filter 0.25s ease;
 }
 .cover-mark {
   position: absolute;
@@ -79,14 +75,22 @@
   width: 135.23%;
   max-width: none;
 }
-.cover-zone.is-over .cover-canvas,
+.cover-mark-static {
+  /* The dots normally get here first; the plain mark only stands in for them. */
+  animation: stand-in 0.4s ease 1.4s backwards;
+}
+@keyframes stand-in {
+  from {
+    opacity: 0;
+  }
+}
 .cover-zone.is-over .cover-mark-static {
   filter: brightness(1.3);
 }
 
 .cover-text {
   position: relative;
-  z-index: 1;
+  z-index: 5;
   flex: 1;
   display: flex;
   flex-direction: column;
@@ -105,6 +109,11 @@
   font-weight: 750;
   font-stretch: var(--ss-stretch-display);
   font-variation-settings: 'wdth' 125;
+}
+/* The words lose weight as the file does. */
+.is-lightening {
+  font-weight: calc(900 - 560 * var(--done));
+  transition: font-weight 0.5s linear;
 }
 /* Focused by script when the screen changes; it is not a control. */
 .cover-h1:focus-visible {
@@ -135,9 +144,14 @@
   font-weight: 650;
   padding: 1em 1.7em;
   cursor: pointer;
+  transition: scale 0.45s var(--spring);
 }
 .cover-open:hover {
-  opacity: 0.8;
+  scale: 1.04;
+}
+.cover-open:active {
+  scale: 0.96;
+  transition-duration: 0.1s;
 }
 .cover-input:focus-visible + .cover-open {
   outline: 3px solid var(--ss-text);
@@ -191,6 +205,18 @@
   width: clamp(120px, min(19vw, 27vh), 480px);
   height: auto;
   margin: max(-10.5vw, -14vh) 0 -0.6vw;
+  transform-origin: 50% 90%;
+  transition: scale 0.5s var(--spring), rotate 0.5s var(--spring), opacity 0.25s ease;
+}
+.cover-band:not(:disabled):hover .cover-rover {
+  scale: 1.07;
+  rotate: -2deg;
+}
+.cover-band:not(:disabled):active .cover-rover {
+  scale: 0.97;
+}
+.cover-rover.is-gone {
+  opacity: 0;
 }
 .cover-band-text {
   font-size: clamp(18px, 1.6vw, 40px);
@@ -246,7 +272,8 @@
 }
 .rs-col {
   position: relative;
-  z-index: 2;
+  z-index: 5;
+  pointer-events: none;
   box-sizing: border-box;
   display: flex;
   flex-direction: column;
@@ -255,6 +282,9 @@
   gap: clamp(14px, min(1.6vw, 2vh), 42px);
   padding: 0 clamp(20px, 2.4vw, 62px) 0 clamp(20px, 3.4vw, 88px);
 }
+.rs-col > * {
+  pointer-events: auto;
+}
 .rs-file {
   font-size: clamp(17px, 1.3vw, 32px);
   font-weight: 600;
@@ -262,6 +292,9 @@
 .rs-h1 {
   font-size: clamp(34px, min(4.7vw, 7.6vh), 122px);
   white-space: nowrap;
+}
+.rs-counting {
+  font-variant-numeric: tabular-nums;
 }
 /* Sentence and phase stack in one cell: the taller one reserves the height. */
 .rs-say {
@@ -315,13 +348,42 @@
 .dot {
   aspect-ratio: 1;
   border-radius: 50%;
+  position: relative;
+}
+.dot::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: 50%;
   background: var(--ss-text);
   opacity: 0.2;
+  transition: opacity 0.3s ease, background-color 0.3s ease;
 }
-.dot.is-on {
+.dot.is-on::before {
   opacity: 1;
 }
-.dots-result .dot.is-on {
+/* A dot the file no longer weighs drops off the meter. */
+.dot.is-off::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: 50%;
+  background: var(--ss-accent);
+  opacity: 0;
+  animation: dot-drop 0.62s cubic-bezier(0.5, 0, 0.9, 0.6);
+}
+@keyframes dot-drop {
+  from {
+    opacity: 1;
+    translate: 0 0;
+  }
+  to {
+    opacity: 0;
+    translate: 0 clamp(40px, 5vw, 120px);
+    scale: 0.5;
+  }
+}
+.dots-result .dot.is-on::before {
   background: var(--ss-accent);
 }
 .rs-meter-note {
@@ -339,6 +401,20 @@
   background: var(--ss-surface-2);
   width: min(100%, clamp(300px, 36vw, 920px));
   box-sizing: border-box;
+  position: relative;
+}
+/* The pressed preset is one pill that slides. */
+.presets::before {
+  content: '';
+  position: absolute;
+  top: 4px;
+  bottom: 4px;
+  left: 4px;
+  width: calc((100% - 16px) / 3);
+  border-radius: 9px;
+  background: var(--ss-text);
+  translate: calc(var(--at) * (100% + 4px));
+  transition: translate 0.5s var(--spring);
 }
 .preset {
   border: 0;
@@ -347,15 +423,19 @@
   font-family: inherit;
   font-size: clamp(15px, 1.1vw, 27px);
   font-weight: 600;
+  position: relative;
   background: transparent;
   color: var(--ss-text);
   cursor: pointer;
+  transition: color 0.25s ease, scale 0.4s var(--spring);
 }
-.preset:hover {
-  opacity: 0.8;
+.preset:not([aria-pressed='true']):hover {
+  scale: 1.05;
+}
+.preset:active {
+  scale: 0.95;
 }
 .preset[aria-pressed='true'] {
-  background: var(--ss-text);
   color: var(--ss-bg);
 }
 .preset:focus-visible,
@@ -378,9 +458,14 @@ button.cover-gh:focus-visible {
   font-weight: 650;
   text-decoration: none;
   padding: 0.9em 1.7em;
+  transition: scale 0.45s var(--spring);
 }
 .rs-download:hover {
-  opacity: 0.8;
+  scale: 1.04;
+}
+.rs-download:active {
+  scale: 0.97;
+  transition-duration: 0.1s;
 }
 button.cover-gh {
   text-decoration: underline;
@@ -409,6 +494,23 @@ button.cover-gh {
   align-items: center;
   gap: clamp(10px, 0.9vw, 24px);
   min-width: 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font-family: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.rs-band-item:focus-visible {
+  outline: 3px solid var(--ss-text);
+  outline-offset: 6px;
+  border-radius: 8px;
+}
+.rs-band-item:hover .rs-band-thumb,
+.rs-band-item:focus-visible .rs-band-thumb {
+  scale: 1.12;
+  box-shadow: 0 0 0 3px var(--ss-accent);
 }
 /* Without a thumbnail (still coming, or a codec the browser cannot decode)
    the square stays plain. */
@@ -419,6 +521,7 @@ button.cover-gh {
   object-fit: cover;
   border-radius: 8px;
   background: var(--ss-border-strong);
+  transition: scale 0.45s var(--spring), box-shadow 0.2s ease;
 }
 .rs-band-weights {
   font-size: clamp(15px, 1.08vw, 26px);
@@ -548,10 +651,25 @@ button.cover-gh {
   mask: linear-gradient(to right, transparent var(--wipe, 50%), black var(--wipe, 50%));
 }
 .cv-viewer {
+  --progress-bar-height: 0px;
   position: absolute;
   inset: 0;
   width: 100%;
   height: 100%;
+  transition: opacity 0.7s ease;
+}
+.is-waiting .cv-viewer {
+  opacity: 0;
+}
+.cv-line,
+.cv-labels,
+.cv-handle {
+  transition: opacity 0.4s ease 0.2s;
+}
+.is-waiting .cv-line,
+.is-waiting .cv-labels,
+.is-waiting .cv-handle {
+  opacity: 0;
 }
 .cv-original {
   pointer-events: none;
@@ -618,6 +736,22 @@ button.cover-gh {
   display: flex;
   align-items: center;
   justify-content: center;
+  transition: scale 0.45s var(--spring);
+}
+.cv-knob path {
+  transition: translate 0.45s var(--spring);
+}
+.cv-handle:hover .cv-knob {
+  scale: 1.1;
+}
+.is-dragging .cv-knob {
+  scale: 0.88;
+}
+.cv-handle:hover .cv-chevron-left {
+  translate: -2px;
+}
+.cv-handle:hover .cv-chevron-right {
+  translate: 2px;
 }
 .cv-handle:focus-visible .cv-knob {
   outline: 3px solid var(--ss-text);
@@ -845,5 +979,14 @@ td.tx-col-dims {
   }
   .tx-table .tx-col-overrides {
     grid-column: 1 / -1;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .cover *,
+  .cover *::before,
+  .cover *::after {
+    transition: none !important;
+    animation: none !important;
   }
 }

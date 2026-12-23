@@ -12,11 +12,15 @@
 // Google's CDN.
 
 import type { ModelViewerElement } from '@google/model-viewer';
+import { calm, COUNT_MS, kitColor, play, still } from './motion';
+import type { Swarm, View } from './swarm';
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'preact/hooks';
 
 interface CompareViewerProps {
   original: File;
   optimizedUrl: string;
+  swarm: Swarm | null;
+  lit: { index: number; name: string }[] | null;
 }
 
 // Three-quarter view: a model seen dead ahead reads flat. The radius stays
@@ -47,9 +51,23 @@ function writeCamera(viewer: ModelViewerElement, [orbit, target, fov]: Camera) {
   viewer.jumpCameraToGoal();
 }
 
-export function CompareViewer({ original, optimizedUrl }: CompareViewerProps) {
+function currentView(viewer: ModelViewerElement): View {
+  const { theta, phi, radius } = viewer.getCameraOrbit();
+  const { x, y, z } = viewer.getCameraTarget();
+  return { theta, phi, radius, target: [x, y, z], fov: viewer.getFieldOfView(), exact: true };
+}
+
+const INTRO_FROM = 100;
+const INTRO_MS = 1300;
+
+export function CompareViewer({ original, optimizedUrl, swarm, lit }: CompareViewerProps) {
+  // Both models are ready: the dots give way to them and the divider sweeps in.
+  const [open, setOpen] = useState(!swarm);
+  const [dragging, setDragging] = useState(false);
   const [ready, setReady] = useState(false);
+  const [loads, setLoads] = useState(0); // a run swaps the optimized model
   const [wipe, setWipe] = useState(50);
+  const drawn = useRef(swarm ? INTRO_FROM : 50);
   const stageRef = useRef<HTMLElement>(null);
   const masterRef = useRef<HTMLElement>(null);
   const mirrorRef = useRef<HTMLElement>(null);
@@ -65,7 +83,9 @@ export function CompareViewer({ original, optimizedUrl }: CompareViewerProps) {
       ...configHost.ModelViewerElement,
       dracoDecoderLocation: new URL('/mv-draco/', location.origin).href,
     };
-    void import('@google/model-viewer').then(({ ModelViewerElement }) => {
+    // Parsing two models stalls the page: let the numbers and the dots land first.
+    const landed = new Promise((resolve) => setTimeout(resolve, swarm ? COUNT_MS : 0));
+    void Promise.all([import('@google/model-viewer'), landed]).then(([{ ModelViewerElement }]) => {
       // On a slow machine model-viewer draws a moving scene at a lower
       // resolution, and it does so per viewer: the original ends up blurrier
       // than the optimized one, which would falsify the comparison.
@@ -115,6 +135,83 @@ export function CompareViewer({ original, optimizedUrl }: CompareViewerProps) {
     };
   }, [ready]);
 
+  useEffect(() => {
+    if (!ready || !swarm) return;
+    const master = masterRef.current as ModelViewerElement | null;
+    const mirror = mirrorRef.current as ModelViewerElement | null;
+    if (!master || !mirror) return;
+    let gone = false;
+    const waiting = new Set<Element>([master, mirror]);
+    swarm.follow(() => (master.loaded ? currentView(master) : null));
+    const settle = (e: Event) => {
+      waiting.delete(e.currentTarget as Element);
+      if (waiting.size > 0) return;
+      void calm(1500).then(() => {
+        if (gone) return;
+        swarm.reveal();
+        setOpen(true);
+      });
+    };
+    for (const viewer of [master, mirror]) {
+      viewer.addEventListener('load', settle, { once: true });
+      viewer.addEventListener('error', settle, { once: true });
+    }
+    return () => {
+      gone = true;
+      swarm.follow(null);
+    };
+  }, [ready]);
+
+  useEffect(() => {
+    if (!ready) return;
+    const viewers = [masterRef.current, mirrorRef.current];
+    const onLoad = () => setLoads((n) => n + 1);
+    for (const viewer of viewers) viewer?.addEventListener('load', onLoad);
+    return () => {
+      for (const viewer of viewers) viewer?.removeEventListener('load', onLoad);
+    };
+  }, [ready]);
+
+  // The pieces that use the texture under the pointer turn amber, on both sides.
+  useEffect(() => {
+    if (!open || !lit || lit.length === 0) return;
+    const amber = kitColor('--ss-accent').map((c) => ((c / 255 + 0.055) / 1.055) ** 2.4); // materials are linear
+    const undo: (() => void)[] = [];
+    const paint = (strength: number) => undo.forEach((_, i) => tints[i](strength));
+    const tints: ((strength: number) => void)[] = [];
+    const [originals, optimized] = [mirrorRef, masterRef].map(
+      (ref) => (ref.current as ModelViewerElement | null)?.model?.materials ?? [],
+    );
+    for (const materials of [originals, optimized]) {
+      // The run merges identical materials, so a place in the list only holds
+      // while both lists are as long; after that only a name can tell.
+      const wanted = new Set(lit.map(({ index, name }) =>
+        materials.length === originals.length ? materials[index] : materials.find((m) => name && m.name === name),
+      ));
+      for (const material of wanted) {
+        if (!material?.isLoaded) continue;
+        const base = [...material.pbrMetallicRoughness.baseColorFactor] as [number, number, number, number];
+        const glow = [...material.emissiveFactor] as [number, number, number];
+        const tint = (s: number) => {
+          material.pbrMetallicRoughness.setBaseColorFactor([
+            ...([0, 1, 2] as const).map((k) => base[k] * (1 - s + s * amber[k])),
+            base[3],
+          ] as typeof base);
+          material.setEmissiveFactor([0, 1, 2].map((k) => glow[k] + (amber[k] * 0.42 - glow[k]) * s) as typeof glow);
+        };
+        tints.push(tint);
+        undo.push(() => tint(0));
+      }
+    }
+    let cancel = () => {};
+    const wait = setTimeout(() => (cancel = play(320, paint)), still() ? 0 : 420);
+    return () => {
+      clearTimeout(wait);
+      cancel();
+      undo.forEach((restore) => restore());
+    };
+  }, [lit, open, loads]);
+
   const dragTo = (clientX: number) => {
     const rect = stageRef.current?.getBoundingClientRect();
     if (rect) setWipe(clamp(((clientX - rect.left) / rect.width) * 100));
@@ -125,7 +222,6 @@ export function CompareViewer({ original, optimizedUrl }: CompareViewerProps) {
   useLayoutEffect(() => {
     const stage = stageRef.current;
     if (!stage) return;
-    stage.style.setProperty('--wipe', `${wipe}%`);
     const place = () => {
       const box = stage.getBoundingClientRect();
       const link = stage.closest('.cover')?.querySelector('.cover-gh')?.getBoundingClientRect();
@@ -138,13 +234,46 @@ export function CompareViewer({ original, optimizedUrl }: CompareViewerProps) {
         label.classList.toggle('is-hidden', outside || meets);
       }
     };
-    place();
     window.addEventListener('resize', place);
-    return () => window.removeEventListener('resize', place);
-  }, [wipe]);
+    const put = (value: number) => {
+      drawn.current = value;
+      stage.style.setProperty('--wipe', `${value}%`);
+      place();
+    };
+    let raf = 0;
+    const stop = () => {
+      cancelAnimationFrame(raf);
+      window.removeEventListener('resize', place);
+    };
+    if (!open) {
+      put(INTRO_FROM);
+      return stop;
+    }
+    if (still()) {
+      put(wipe);
+      return stop;
+    }
+    const from = drawn.current;
+    if (from > MAX) {
+      const cancel = play(INTRO_MS, (t) => {
+        put(from + (wipe - from) * (t < 0.5 ? 4 * t ** 3 : 1 - (-2 * t + 2) ** 3 / 2));
+      });
+      return () => {
+        cancel();
+        stop();
+      };
+    }
+    raf = requestAnimationFrame(function step() {
+      const next = drawn.current + (wipe - drawn.current) * 0.3;
+      const there = Math.abs(wipe - next) < 0.02;
+      put(there ? wipe : next);
+      if (!there) raf = requestAnimationFrame(step);
+    });
+    return stop;
+  }, [wipe, open]);
 
   return (
-    <section ref={stageRef} class="cv-stage" aria-label="Before and after" data-testid="compare">
+    <section ref={stageRef} class={`cv-stage${open ? '' : ' is-waiting'}${dragging ? ' is-dragging' : ''}`} aria-label="Before and after" data-testid="compare">
       <div class="cv-glow" aria-hidden="true" />
       {ready && (
         // Orbit limits are released: interactive zoom on the master goes past
@@ -193,11 +322,13 @@ export function CompareViewer({ original, optimizedUrl }: CompareViewerProps) {
         tabIndex={0}
         onPointerDown={(e) => {
           e.currentTarget.setPointerCapture(e.pointerId);
+          setDragging(true);
           dragTo(e.clientX);
         }}
         onPointerMove={(e) => {
           if (e.currentTarget.hasPointerCapture(e.pointerId)) dragTo(e.clientX);
         }}
+        onLostPointerCapture={() => setDragging(false)}
         onKeyDown={(e) => {
           if (e.key === 'ArrowLeft') setWipe((w) => clamp(w - STEP));
           else if (e.key === 'ArrowRight') setWipe((w) => clamp(w + STEP));
@@ -218,7 +349,8 @@ export function CompareViewer({ original, optimizedUrl }: CompareViewerProps) {
             stroke-linecap="round"
             stroke-linejoin="round"
           >
-            <path d="M8 6 3 11l5 5M14 6l5 5-5 5" />
+            <path class="cv-chevron-left" d="M8 6 3 11l5 5" />
+            <path class="cv-chevron-right" d="M14 6l5 5-5 5" />
           </svg>
         </div>
       </div>
