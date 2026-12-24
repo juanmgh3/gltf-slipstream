@@ -6,6 +6,7 @@ import preact from '@astrojs/preact';
 // DRACO/decoder wasm are self-hosted under public/ and fetched via locateFile,
 // so no extra wasm-import plugin is needed.
 export default defineConfig({
+  site: 'https://gltf-slipstream.vercel.app',
   integrations: [preact()],
   vite: {
     optimizeDeps: {

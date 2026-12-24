@@ -10,6 +10,9 @@ const {
   title = 'Slipstream',
   description = 'Client-side glTF/GLB optimizer — DRACO geometry compression and WebP textures, entirely in your browser.',
 } = Astro.props;
+
+// Crawlers do not resolve relative image paths, so the card needs the published origin.
+const card = new URL('/og.png', Astro.site);
 ---
 
 <!doctype html>
@@ -28,6 +31,16 @@ const {
       href="https://fonts.googleapis.com/css2?family=Mona+Sans:ital,wdth,wght@0,75..125,200..900;1,75..125,200..900&display=swap"
     />
     <title>{title}</title>
+    <meta property="og:type" content="website" />
+    <meta property="og:site_name" content="Slipstream" />
+    <meta property="og:url" content={new URL(Astro.url.pathname, Astro.site)} />
+    <meta property="og:title" content={title} />
+    <meta property="og:description" content={description} />
+    <meta property="og:image" content={card} />
+    <meta property="og:image:width" content="1280" />
+    <meta property="og:image:height" content="640" />
+    <meta property="og:image:alt" content="The Slipstream logo: local only glTF and GLB optimizer" />
+    <meta name="twitter:card" content="summary_large_image" />
   </head>
   <body>
     <slot />

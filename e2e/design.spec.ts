@@ -424,6 +424,29 @@ test.describe('page shell', () => {
     await expect(credits).toContainText(/CC0/i);
   });
 
+  test('a shared link shows the card — absolute image, real size', async ({ page }) => {
+    await page.goto('/');
+    const meta = (key: string) =>
+      page.locator(`meta[property="${key}"], meta[name="${key}"]`).getAttribute('content', { timeout: 5_000 });
+
+    // Crawlers do not resolve relative image paths.
+    const image = new URL((await meta('og:image'))!);
+    expect(image.origin).toBe('https://gltf-slipstream.vercel.app');
+    expect(await meta('og:url')).toBe('https://gltf-slipstream.vercel.app/');
+    expect(await meta('og:title')).toBe(await page.title());
+    expect(await meta('og:description')).toBe(await meta('description'));
+    expect(await meta('og:image:alt')).toBeTruthy();
+    expect(await meta('twitter:card')).toBe('summary_large_image');
+
+    const response = await page.request.get(image.pathname);
+    expect(response.headers()['content-type']).toBe('image/png');
+    const png = await response.body();
+    expect([png.readUInt32BE(16), png.readUInt32BE(20)].map(String)).toEqual([
+      await meta('og:image:width'),
+      await meta('og:image:height'),
+    ]);
+  });
+
   test('the header links to the GitHub repo', async ({ page }) => {
     await page.goto('/');
     const gh = page.getByRole('link', { name: 'Source on GitHub' });
