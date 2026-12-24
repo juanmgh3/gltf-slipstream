@@ -9,6 +9,14 @@
 An in-browser glTF/GLB optimizer — DRACO geometry compression and WebP textures,
 processed entirely on your machine.</p>
 
+<p align="center"><a href="https://gltf-slipstream.vercel.app/"><strong>Open it at gltf-slipstream.vercel.app</strong></a></p>
+
+<p align="center">
+  <a href="https://gltf-slipstream.vercel.app/">
+    <img src="docs/screenshot.webp" alt="The result screen with the demo model: 11.1 MB in, 2.9 MB out, and a slider over the rover that wipes between the original and the optimized file" width="100%">
+  </a>
+</p>
+
 ---
 
 Drop a `.glb` (or fully-embedded `.gltf`) into the page and Slipstream analyzes it,
